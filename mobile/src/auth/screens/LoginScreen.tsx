@@ -11,7 +11,7 @@ import type { RootScreenProps } from '../../navigation/types';
 import { spacing, typography } from '../../theme';
 import { AuthLayout } from '../components/AuthLayout';
 import { GoogleButton } from '../components/GoogleButton';
-import { OrDivider } from '../components/OrDivider';
+import { OrDivider } from '../../shared/components';
 import { getAuthErrorMessage } from '../authErrors';
 import { logInWithEmail } from '../authService';
 import { useGoogleLogin } from '../useGoogleLogin';

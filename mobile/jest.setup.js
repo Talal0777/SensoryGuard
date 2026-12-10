@@ -31,6 +31,7 @@ jest.mock('@react-native-firebase/auth', () => {
     uid: `uid-${email}`,
     email,
     displayName,
+    isAnonymous: false,
   });
 
   return {
@@ -61,6 +62,17 @@ jest.mock('@react-native-firebase/auth', () => {
     signInWithCredential: jest.fn(async () => {
       failIfQueued();
       mockState.user = makeUser('google.user@gmail.com', 'Google User');
+      notify();
+      return { user: mockState.user };
+    }),
+    signInAnonymously: jest.fn(async () => {
+      failIfQueued();
+      mockState.user = {
+        uid: 'device-uid',
+        email: null,
+        displayName: null,
+        isAnonymous: true,
+      };
       notify();
       return { user: mockState.user };
     }),
@@ -134,3 +146,208 @@ jest.mock('@react-native-google-signin/google-signin', () => {
 jest.mock('react-native-keyboard-controller', () =>
   require('react-native-keyboard-controller/jest'),
 );
+
+/**
+ * Fake Firestore kept in memory. Supports the calls the app makes:
+ * doc, collection, query/orderBy, getDoc, setDoc, writeBatch and onSnapshot.
+ * Tests use __mock to seed data, read it back, or make the next write fail.
+ */
+jest.mock('@react-native-firebase/firestore', () => {
+  class Timestamp {
+    constructor(ms) {
+      this.ms = ms;
+    }
+    static fromMillis(ms) {
+      return new Timestamp(ms);
+    }
+    static now() {
+      return new Timestamp(Date.now());
+    }
+    toMillis() {
+      return this.ms;
+    }
+  }
+  const SERVER_TIMESTAMP = { __serverTimestamp: true };
+  const mockStore = new Map();
+  const mockListeners = new Set();
+  const mockFailures = { nextCommit: null };
+  let mockAutoId = 0;
+
+  const db = { __fake: true };
+  const join = segments => segments.join('/');
+  const parentPath = path => path.split('/').slice(0, -1).join('/');
+
+  const resolve = data => {
+    const out = {};
+    Object.keys(data).forEach(key => {
+      out[key] = data[key] === SERVER_TIMESTAMP ? Timestamp.now() : data[key];
+    });
+    return out;
+  };
+
+  const docSnapshot = path => {
+    const data = mockStore.get(path);
+    return {
+      id: path.split('/').pop(),
+      exists: () => data !== undefined,
+      data: () => (data ? { ...data } : undefined),
+    };
+  };
+
+  const querySnapshot = (collectionPath, sort) => {
+    let docs = [...mockStore.keys()]
+      .filter(path => parentPath(path) === collectionPath)
+      .map(docSnapshot);
+    if (sort) {
+      docs = docs.sort((a, b) => {
+        const av = a.data()[sort.field];
+        const bv = b.data()[sort.field];
+        const an = av && av.toMillis ? av.toMillis() : 0;
+        const bn = bv && bv.toMillis ? bv.toMillis() : 0;
+        return sort.dir === 'desc' ? bn - an : an - bn;
+      });
+    }
+    return { docs, size: docs.length, empty: docs.length === 0 };
+  };
+
+  const notifyAll = () => mockListeners.forEach(listener => listener());
+
+  const applyWrite = write => {
+    if (write.type === 'set') {
+      const base = write.merge ? mockStore.get(write.ref.path) || {} : {};
+      mockStore.set(write.ref.path, { ...base, ...resolve(write.data) });
+    } else if (write.type === 'update') {
+      const current = mockStore.get(write.ref.path);
+      if (!current) {
+        throw Object.assign(new Error('not-found'), {
+          code: 'firestore/not-found',
+        });
+      }
+      mockStore.set(write.ref.path, { ...current, ...resolve(write.data) });
+    }
+  };
+
+  const commitWrites = async writes => {
+    if (mockFailures.nextCommit) {
+      const code = mockFailures.nextCommit;
+      mockFailures.nextCommit = null;
+      throw Object.assign(new Error(code), { code });
+    }
+    writes.forEach(applyWrite);
+    notifyAll();
+  };
+
+  return {
+    Timestamp,
+    getFirestore: jest.fn(() => db),
+    serverTimestamp: jest.fn(() => SERVER_TIMESTAMP),
+    collection: jest.fn((_db, ...segments) => ({
+      type: 'collection',
+      path: join(segments),
+    })),
+    doc: jest.fn((first, ...segments) => {
+      if (first && first.type === 'collection') {
+        mockAutoId += 1;
+        const id = `auto-${mockAutoId}`;
+        return { type: 'doc', path: `${first.path}/${id}`, id };
+      }
+      const path = join(segments);
+      return { type: 'doc', path, id: segments[segments.length - 1] };
+    }),
+    orderBy: jest.fn((field, dir = 'asc') => ({ field, dir })),
+    query: jest.fn((collectionRef, sort) => ({
+      type: 'query',
+      path: collectionRef.path,
+      sort,
+    })),
+    getDoc: jest.fn(async ref => docSnapshot(ref.path)),
+    setDoc: jest.fn(async (ref, data, options = {}) =>
+      commitWrites([{ type: 'set', ref, data, merge: !!options.merge }]),
+    ),
+    writeBatch: jest.fn(() => {
+      const writes = [];
+      return {
+        set(ref, data, options = {}) {
+          writes.push({ type: 'set', ref, data, merge: !!options.merge });
+        },
+        update(ref, data) {
+          writes.push({ type: 'update', ref, data });
+        },
+        commit: () => commitWrites(writes),
+      };
+    }),
+    onSnapshot: jest.fn((target, next) => {
+      const emit = () =>
+        next(
+          target.type === 'doc'
+            ? docSnapshot(target.path)
+            : querySnapshot(target.path, target.sort),
+        );
+      mockListeners.add(emit);
+      emit();
+      return () => mockListeners.delete(emit);
+    }),
+    __mock: {
+      reset() {
+        mockStore.clear();
+        mockListeners.clear();
+        mockFailures.nextCommit = null;
+        mockAutoId = 0;
+      },
+      seed(path, data) {
+        mockStore.set(path, data);
+        notifyAll();
+      },
+      get(path) {
+        return mockStore.get(path);
+      },
+      paths() {
+        return [...mockStore.keys()];
+      },
+      failNextCommit(code) {
+        mockFailures.nextCommit = code;
+      },
+    },
+  };
+});
+
+/** Fake QR code: renders the encoded value as an accessibility label. */
+jest.mock('react-native-qrcode-svg', () => {
+  const { View } = require('react-native');
+  const mockReact = require('react');
+  return ({ value, testID }) =>
+    mockReact.createElement(View, { testID, accessibilityLabel: value });
+});
+
+/**
+ * Fake camera: permission granted and a rear camera present, unless a test
+ * makes useCameraDevice return undefined (no camera).
+ */
+jest.mock('react-native-vision-camera', () => {
+  const { View } = require('react-native');
+  const mockReact = require('react');
+  return {
+    useCameraPermission: jest.fn(() => ({
+      status: 'authorized',
+      hasPermission: true,
+      canRequestPermission: false,
+      requestPermission: jest.fn(async () => true),
+    })),
+    useCameraDevice: jest.fn(() => ({ id: 'back-camera', position: 'back' })),
+    Camera: () => mockReact.createElement(View, { testID: 'mock-camera' }),
+  };
+});
+
+/** Fake scanner output: tests call __scan([...values]) to simulate QR codes. */
+jest.mock('react-native-vision-camera-barcode-scanner', () => {
+  const mockScanner = { onBarcodeScanned: null };
+  return {
+    useBarcodeScannerOutput: options => {
+      mockScanner.onBarcodeScanned = options.onBarcodeScanned;
+      return { type: 'mock-barcode-output' };
+    },
+    __scan(values) {
+      mockScanner.onBarcodeScanned?.(values.map(rawValue => ({ rawValue })));
+    },
+  };
+});

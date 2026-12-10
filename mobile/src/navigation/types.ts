@@ -12,7 +12,10 @@ export type RootStackParamList = {
   SignUp: undefined;
   ForgotPassword: { email?: string } | undefined;
   ParentHome: undefined;
-  ChildHome: undefined;
+  /** Without params: add a new child. With params: new code for that child. */
+  AddChild: { childId: string; childName: string } | undefined;
+  ChildHome: { scannedCode?: string } | undefined;
+  ScanCode: undefined;
 };
 
 export type RootScreenProps<T extends keyof RootStackParamList> =

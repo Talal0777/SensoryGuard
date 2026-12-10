@@ -18,6 +18,8 @@ export type AuthProfile = {
   uid: string;
   email: string | null;
   displayName: string | null;
+  /** True for a child's phone, which signs in without an account. */
+  isAnonymous: boolean;
 };
 
 type AuthContextValue = {
@@ -38,6 +40,7 @@ function toProfile(user: User | null): AuthProfile | null {
     uid: user.uid,
     email: user.email,
     displayName: user.displayName,
+    isAnonymous: user.isAnonymous,
   };
 }
 

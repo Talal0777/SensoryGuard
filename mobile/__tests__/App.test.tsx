@@ -38,7 +38,7 @@ test('a parent who is logged in goes straight to parent home', async () => {
   expect(screen.getByText('ayesha@example.com')).toBeOnTheScreen();
 });
 
-test('a child device goes straight to child mode', async () => {
+test('a child device that is not linked yet asks to link to a parent', async () => {
   await renderApp({ role: 'child' });
-  expect(await screen.findByText('Child mode')).toBeOnTheScreen();
+  expect(await screen.findByText('Link to your parent')).toBeOnTheScreen();
 });

@@ -10,7 +10,7 @@ import type { RootScreenProps } from '../../navigation/types';
 import { spacing, typography } from '../../theme';
 import { AuthLayout } from '../components/AuthLayout';
 import { GoogleButton } from '../components/GoogleButton';
-import { OrDivider } from '../components/OrDivider';
+import { OrDivider } from '../../shared/components';
 import { useAuth } from '../AuthProvider';
 import { getAuthErrorMessage } from '../authErrors';
 import { signUpWithEmail } from '../authService';

@@ -28,6 +28,9 @@ export const colors = {
   success: '#16A34A',
   successLight: '#F0FDF4',
   successBorder: '#BBF7D0',
+  warning: '#D97706',
+  warningLight: '#FFFBEB',
+  warningBorder: '#FDE68A',
 
   // Fixed
   white: '#FFFFFF',

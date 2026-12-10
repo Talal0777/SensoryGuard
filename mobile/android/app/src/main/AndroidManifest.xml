@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Child mode: scan the parent's QR code to link this phone. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Camera is optional: the code can also be typed in. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
       android:name=".MainApplication"
