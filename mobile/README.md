@@ -43,27 +43,54 @@ The first Android build downloads Gradle and libraries, so it can take 5 to 15 m
 ```
 src/
 ├── App.tsx                 root: providers + navigation
-├── navigation/             RootNavigator, route types
+├── config/firebase.ts      Google web client ID
+├── navigation/             RootNavigator (decides which screens exist), route types
 ├── theme/                  colors, spacing, typography (white + blue)
+├── auth/
+│   ├── AuthProvider.tsx    who is logged in (Firebase listener)
+│   ├── authService.ts      all Firebase / Google sign-in calls
+│   ├── authErrors.ts       turns error codes into friendly messages
+│   ├── validation.ts       email, password, name checks
+│   ├── components/         AuthLayout, GoogleButton, OrDivider
+│   └── screens/            LoginScreen, SignUpScreen, ForgotPasswordScreen
 ├── onboarding/
 │   ├── screens/            SplashScreen, RoleSelectScreen
 │   ├── components/         RoleCard
 │   └── illustrations/      ParentsIllustration, ChildIllustration
-├── parent/screens/         ParentHomeScreen (placeholder)
+├── parent/screens/         ParentHomeScreen (greeting + log out)
 ├── child/screens/          ChildHomeScreen (placeholder)
 └── shared/
-    ├── components/         PrimaryButton, SecondaryButton, ScreenContainer, Logo
-    ├── storage/            roleStorage (saves parent/child choice)
+    ├── components/         buttons, TextField, TextLink, FormMessage, Logo, ...
+    ├── state/              RoleProvider (parent / child choice)
+    ├── storage/            roleStorage
     └── types/              UserRole
 __tests__/                  Jest tests
-android/                    native Android project (Kotlin goes here later)
+test-utils/                 test helpers (renderApp, fake Firebase controls)
+android/                    native Android project
 ```
 
-## How the app starts
+## How the app decides what to show
 
-1. Splash screen shows the logo for 1.5 seconds and reads the saved role.
-2. No saved role → role selection. Saved role → that mode's home screen.
-3. In development builds, the home screens have a "Change role (dev only)" button.
+| Situation | Screen |
+|---|---|
+| Loading (at least 1.5 s) | Splash |
+| No role chosen | Role select |
+| Child | Child home |
+| Parent, logged out | Login → Sign up / Forgot password |
+| Parent, logged in | Parent home |
+
+Logging in, logging out or changing the role switches screens automatically.
+
+## Firebase setup
+
+- Project: `sensoryguard-ebc44`, Android package `com.sensoryguard`
+- `android/app/google-services.json` is **not** in Git. Each developer downloads it from
+  Firebase console → Project settings → Your apps, or gets it from a teammate.
+- Sign-in methods enabled: Email/Password and Google.
+- Google sign-in only works for builds signed with a key whose SHA-1 is added in Firebase.
+  The debug key (`android/app/debug.keystore`) SHA-1 is
+  `5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25`.
+  A release key must be added separately before building a release APK.
 
 ## Troubleshooting on Windows
 
@@ -72,3 +99,8 @@ android/                    native Android project (Kotlin goes here later)
   then restart. If it still fails, move the project to a short path without spaces, such as `D:\FYP\SensoryGuard`.
 - **Build errors after changing native libraries:** `cd android && gradlew clean`, then `npm run android` again.
 - **App shows a red error screen:** make sure `npm start` is running and the phone is on USB.
+- **Google sign-in says "not set up correctly":** the SHA-1 of the key that signed the app
+  is missing in Firebase, or `google-services.json` is outdated. Add the SHA-1, download
+  the file again, and rebuild with `npm run android`.
+- **Changed native libraries or `google-services.json`:** stop Metro and rebuild with
+  `npm run android`. Reloading JavaScript is not enough.

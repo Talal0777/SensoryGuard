@@ -1,11 +1,19 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, type ViewStyle } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  type ViewStyle,
+} from 'react-native';
 import { colors, radius, spacing, typography } from '../../theme';
 
 type Props = {
   title: string;
   onPress: () => void;
   disabled?: boolean;
+  /** Shows a spinner and blocks presses while an action is running. */
+  loading?: boolean;
   style?: ViewStyle;
   testID?: string;
 };
@@ -15,24 +23,31 @@ export function PrimaryButton({
   title,
   onPress,
   disabled = false,
+  loading = false,
   style,
   testID,
 }: Props) {
+  const inactive = disabled || loading;
   return (
     <Pressable
       testID={testID}
       onPress={onPress}
-      disabled={disabled}
+      disabled={inactive}
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: inactive, busy: loading }}
       style={({ pressed }) => [
         styles.button,
-        pressed && !disabled && styles.pressed,
-        disabled && styles.disabled,
+        pressed && !inactive && styles.pressed,
+        disabled && !loading && styles.disabled,
         style,
       ]}
     >
-      <Text style={styles.label}>{title}</Text>
+      {loading ? (
+        <ActivityIndicator color={colors.textOnPrimary} />
+      ) : (
+        <Text style={styles.label}>{title}</Text>
+      )}
     </Pressable>
   );
 }

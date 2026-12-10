@@ -1,17 +1,15 @@
 import React, { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { PrimaryButton, ScreenContainer } from '../../shared/components';
-import { saveRole } from '../../shared/storage/roleStorage';
+import { useRole } from '../../shared/state/RoleProvider';
 import type { UserRole } from '../../shared/types/role';
-import type { RootScreenProps } from '../../navigation/types';
 import { spacing, typography } from '../../theme';
 import { RoleCard } from '../components/RoleCard';
 import { ParentsIllustration } from '../illustrations/ParentsIllustration';
 import { ChildIllustration } from '../illustrations/ChildIllustration';
 
-export function RoleSelectScreen({
-  navigation,
-}: RootScreenProps<'RoleSelect'>) {
+export function RoleSelectScreen() {
+  const { chooseRole } = useRole();
   const [role, setRole] = useState<UserRole | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -21,8 +19,8 @@ export function RoleSelectScreen({
     }
     setSaving(true);
     try {
-      await saveRole(role);
-      navigation.replace(role === 'parent' ? 'ParentHome' : 'ChildHome');
+      // Saving the role switches to the next screen automatically.
+      await chooseRole(role);
     } catch {
       setSaving(false);
       Alert.alert('Something went wrong', 'Please try again.');

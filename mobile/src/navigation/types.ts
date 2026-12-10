@@ -1,9 +1,16 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-/** Every screen in the root stack and the params it accepts. */
+/**
+ * Every screen in the root stack and the params it accepts.
+ * Which screens exist at a given moment depends on the saved role and
+ * whether a parent is logged in (see RootNavigator).
+ */
 export type RootStackParamList = {
   Splash: undefined;
   RoleSelect: undefined;
+  Login: undefined;
+  SignUp: undefined;
+  ForgotPassword: { email?: string } | undefined;
   ParentHome: undefined;
   ChildHome: undefined;
 };

@@ -23,7 +23,11 @@ export const colors = {
   // States
   disabled: '#CBD5E1',
   danger: '#DC2626',
+  dangerLight: '#FEF2F2',
+  dangerBorder: '#FECACA',
   success: '#16A34A',
+  successLight: '#F0FDF4',
+  successBorder: '#BBF7D0',
 
   // Fixed
   white: '#FFFFFF',

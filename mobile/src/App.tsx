@@ -1,10 +1,13 @@
 import React from 'react';
 import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import {
   initialWindowMetrics,
   SafeAreaProvider,
 } from 'react-native-safe-area-context';
+import { AuthProvider } from './auth/AuthProvider';
 import { RootNavigator } from './navigation/RootNavigator';
+import { RoleProvider } from './shared/state/RoleProvider';
 import { colors } from './theme';
 
 const navigationTheme = {
@@ -22,9 +25,15 @@ const navigationTheme = {
 export default function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <NavigationContainer theme={navigationTheme}>
-        <RootNavigator />
-      </NavigationContainer>
+      <KeyboardProvider>
+        <RoleProvider>
+          <AuthProvider>
+            <NavigationContainer theme={navigationTheme}>
+              <RootNavigator />
+            </NavigationContainer>
+          </AuthProvider>
+        </RoleProvider>
+      </KeyboardProvider>
     </SafeAreaProvider>
   );
 }
