@@ -57,8 +57,17 @@ src/
 │   ├── screens/            SplashScreen, RoleSelectScreen
 │   ├── components/         RoleCard
 │   └── illustrations/      ParentsIllustration, ChildIllustration
-├── parent/screens/         ParentHomeScreen (greeting + log out)
-├── child/screens/          ChildHomeScreen (placeholder)
+├── pairing/                linking a child's phone to a parent
+│   ├── pairingCode.ts      generate / validate / parse codes and QR values
+│   ├── familyRepository.ts parent side: children + pairing codes (Firestore)
+│   ├── deviceRepository.ts child side: anonymous sign-in + redeeming a code
+│   └── useChildren.ts, useDeviceLink.ts   live Firestore listeners
+├── parent/
+│   ├── screens/            ParentHomeScreen (children list), AddChildScreen (QR)
+│   └── components/         ChildCard
+├── child/
+│   ├── screens/            ChildHomeScreen (link / linked), ScanCodeScreen
+│   └── components/         QrScanner (rear camera + QR detection)
 └── shared/
     ├── components/         buttons, TextField, TextLink, FormMessage, Logo, ...
     ├── state/              RoleProvider (parent / child choice)
@@ -75,9 +84,9 @@ android/                    native Android project
 |---|---|
 | Loading (at least 1.5 s) | Splash |
 | No role chosen | Role select |
-| Child | Child home |
+| Child | Child home (link to parent, or linked) → Scan code |
 | Parent, logged out | Login → Sign up / Forgot password |
-| Parent, logged in | Parent home |
+| Parent, logged in | Parent home → Add child |
 
 Logging in, logging out or changing the role switches screens automatically.
 
@@ -86,11 +95,21 @@ Logging in, logging out or changing the role switches screens automatically.
 - Project: `sensoryguard-ebc44`, Android package `com.sensoryguard`
 - `android/app/google-services.json` is **not** in Git. Each developer downloads it from
   Firebase console → Project settings → Your apps, or gets it from a teammate.
-- Sign-in methods enabled: Email/Password and Google.
+- Sign-in methods enabled: Email/Password, Google, and Anonymous (used by child phones).
+- Firestore security rules live in `../backend/firestore.rules`. Publish them
+  whenever they change (see `../backend/README.md`).
 - Google sign-in only works for builds signed with a key whose SHA-1 is added in Firebase.
   The debug key (`android/app/debug.keystore`) SHA-1 is
   `5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25`.
   A release key must be added separately before building a release APK.
+
+## Linking a child's phone (pairing)
+
+1. Parent phone: Add child → enter a name → a QR code and a 6-character code appear (valid 10 minutes).
+2. Child phone: choose "I'm a child" → Scan QR code (or type the code).
+3. Both screens update live: the child shows "Linked", the parent shows "Connected".
+
+The child's phone needs the camera permission only to scan the QR code.
 
 ## Troubleshooting on Windows
 

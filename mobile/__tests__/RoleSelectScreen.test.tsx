@@ -43,6 +43,6 @@ test('choosing parent saves the role and opens the login screen', async () => {
 test('choosing child saves the role and opens child mode', async () => {
   await fireEvent.press(screen.getByTestId('role-child'));
   await fireEvent.press(screen.getByTestId('continue-button'));
-  expect(await screen.findByText('Child mode')).toBeOnTheScreen();
+  expect(await screen.findByText('Link to your parent')).toBeOnTheScreen();
   expect(await getSavedRole()).toBe('child');
 });

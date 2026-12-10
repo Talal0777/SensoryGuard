@@ -17,8 +17,33 @@ export const authMock: AuthMock = jest.requireMock(
   '@react-native-firebase/auth',
 ).__mock;
 
+type FirestoreMock = {
+  reset: () => void;
+  seed: (path: string, data: Record<string, unknown>) => void;
+  get: (path: string) => Record<string, any> | undefined;
+  paths: () => string[];
+  failNextCommit: (code: string) => void;
+};
+
+/** Controls for the fake Firestore defined in jest.setup.js. */
+export const firestoreMock: FirestoreMock = jest.requireMock(
+  '@react-native-firebase/firestore',
+).__mock;
+
+/** Builds a Firestore Timestamp from the fake module. */
+export function timestampIn(ms: number) {
+  const { Timestamp } = jest.requireMock('@react-native-firebase/firestore');
+  return Timestamp.fromMillis(Date.now() + ms);
+}
+
+/** Simulates scanning QR codes on the fake camera. */
+export function scanQr(...values: string[]) {
+  jest.requireMock('react-native-vision-camera-barcode-scanner').__scan(values);
+}
+
 export async function resetAppState() {
   authMock.reset();
+  firestoreMock.reset();
   await AsyncStorage.clear();
   jest.clearAllMocks();
 }
