@@ -24,3 +24,4 @@ See `mobile/README.md` to run the app.
 - One feature per branch: `feature/<name>`, e.g. `feature/qr-pairing`
 - Commit messages: `feat: ...`, `fix: ...`, `docs: ...`, `test: ...`
 - Run `npm run check` in `mobile/` before opening a pull request
+Real-Time Multimodal Background Safeguard for Short-Form Videos
