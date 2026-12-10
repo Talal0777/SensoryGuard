@@ -1,0 +1,10 @@
+<resources>
+
+    <!-- Base application theme. Light only: the app is always white. -->
+    <style name="AppTheme" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <item name="android:windowBackground">@color/app_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+</resources>
