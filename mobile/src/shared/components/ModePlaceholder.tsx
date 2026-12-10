@@ -9,6 +9,10 @@ type Props = {
   title: string;
   description: string;
   nextSteps: string[];
+  /** Extra content under the description, e.g. account details. */
+  children?: React.ReactNode;
+  /** Buttons pinned to the bottom of the screen. */
+  actions?: React.ReactNode;
   /** Shown only in development builds, to go back to role selection. */
   onResetRole?: () => void;
 };
@@ -18,6 +22,8 @@ export function ModePlaceholder({
   title,
   description,
   nextSteps,
+  children,
+  actions,
   onResetRole,
 }: Props) {
   return (
@@ -27,6 +33,8 @@ export function ModePlaceholder({
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.description}>{description}</Text>
       </View>
+
+      {children}
 
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Coming next</Text>
@@ -39,11 +47,14 @@ export function ModePlaceholder({
 
       <View style={styles.spacer} />
 
+      {actions}
+
       {__DEV__ && onResetRole ? (
         <SecondaryButton
           testID="reset-role-button"
           title="Change role (dev only)"
           onPress={onResetRole}
+          style={styles.devButton}
         />
       ) : null}
     </ScreenContainer>
@@ -81,5 +92,8 @@ const styles = StyleSheet.create({
   },
   spacer: {
     flex: 1,
+  },
+  devButton: {
+    marginTop: spacing.md,
   },
 });

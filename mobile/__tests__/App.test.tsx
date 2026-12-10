@@ -1,19 +1,11 @@
 import React from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { act, render, screen } from '@testing-library/react-native';
+import { render, screen } from '@testing-library/react-native';
 import App from '../src/App';
-import { SPLASH_DURATION_MS } from '../src/onboarding/screens/SplashScreen';
-import { saveRole } from '../src/shared/storage/roleStorage';
-
-async function passSplash() {
-  await act(async () => {
-    jest.advanceTimersByTime(SPLASH_DURATION_MS);
-  });
-}
+import { renderApp, resetAppState } from '../test-utils/helpers';
 
 beforeEach(async () => {
   jest.useFakeTimers();
-  await AsyncStorage.clear();
+  await resetAppState();
 });
 
 afterEach(() => {
@@ -27,21 +19,26 @@ test('shows the splash screen first', async () => {
 });
 
 test('goes to role selection on first launch', async () => {
-  await render(<App />);
-  await passSplash();
+  await renderApp();
   expect(await screen.findByText('Which one are you?')).toBeOnTheScreen();
 });
 
-test('skips role selection when parent was chosen before', async () => {
-  await saveRole('parent');
-  await render(<App />);
-  await passSplash();
-  expect(await screen.findByText('Parent mode')).toBeOnTheScreen();
+test('a parent who is logged out sees the login screen', async () => {
+  await renderApp({ role: 'parent' });
+  expect(await screen.findByTestId('login-screen')).toBeOnTheScreen();
+  expect(screen.getByText('Welcome back')).toBeOnTheScreen();
 });
 
-test('skips role selection when child was chosen before', async () => {
-  await saveRole('child');
-  await render(<App />);
-  await passSplash();
+test('a parent who is logged in goes straight to parent home', async () => {
+  await renderApp({
+    role: 'parent',
+    user: { email: 'ayesha@example.com', displayName: 'Ayesha Khan' },
+  });
+  expect(await screen.findByText('Hi, Ayesha')).toBeOnTheScreen();
+  expect(screen.getByText('ayesha@example.com')).toBeOnTheScreen();
+});
+
+test('a child device goes straight to child mode', async () => {
+  await renderApp({ role: 'child' });
   expect(await screen.findByText('Child mode')).toBeOnTheScreen();
 });

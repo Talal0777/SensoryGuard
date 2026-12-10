@@ -1,13 +1,9 @@
 import React from 'react';
 import { ModePlaceholder } from '../../shared/components/ModePlaceholder';
-import { clearSavedRole } from '../../shared/storage/roleStorage';
-import type { RootScreenProps } from '../../navigation/types';
+import { useRole } from '../../shared/state/RoleProvider';
 
-export function ChildHomeScreen({ navigation }: RootScreenProps<'ChildHome'>) {
-  const resetRole = async () => {
-    await clearSavedRole();
-    navigation.replace('RoleSelect');
-  };
+export function ChildHomeScreen() {
+  const { resetRole } = useRole();
 
   return (
     <ModePlaceholder
