@@ -1,0 +1,4 @@
+source,mapped_rows,empty_dropped,conflict_rows_dropped,duplicates_dropped,unique_rows,final_rows
+urdu_abusive,2171,1,0,2,2168,2168
+hs_ru_20,5000,0,0,0,5000,5000
+rou_audiotox,7500,0,0,392,7108,7108
