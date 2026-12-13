@@ -1,0 +1,20 @@
+{
+  "name": "sensoryguard-backend",
+  "version": "1.0.0",
+  "description": "Firebase rules and (later) Cloud Functions for SensoryGuard",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-sensoryguard \"jest --runInBand\"",
+    "deploy:rules": "firebase deploy --only firestore:rules"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.19.0",
+    "firebase-tools": "^15.39.0",
+    "jest": "^29.7.0"
+  },
+  "private": true,
+  "jest": {
+    "testEnvironment": "node",
+    "testTimeout": 20000
+  }
+}
