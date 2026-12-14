@@ -54,6 +54,24 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
           && validName(request.resource.data.name);
 
+        // The parent may unlink the child's phone: the child goes back to
+        // "waiting" with no device, so a new code can link a phone again.
+        allow update: if ownsFamily(familyId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'deviceId', 'deviceModel', 'pairedAt', 'lastSeenAt'])
+          && request.resource.data.status == 'waiting'
+          && request.resource.data.deviceId == null
+          && request.resource.data.deviceModel == null
+          && request.resource.data.pairedAt == null
+          && request.resource.data.get('lastSeenAt', null) == null;
+
+        // Heartbeat: the linked phone records when it was last active.
+        allow update: if signedIn()
+          && resource.data.status == 'connected'
+          && resource.data.deviceId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt'])
+          && request.resource.data.lastSeenAt == request.time;
+
         // The child's phone marks itself as connected while pairing.
         // It must be creating its own devices/{uid} link to this child in
         // the same write (getAfter sees the result of the whole batch).
@@ -118,8 +136,10 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/pairingCodes/$(request.resource.data.pairingCode)).data.childId == request.resource.data.childId;
 
       // The phone itself or the parent of its family may unlink it.
+      // Deleting a document that is already gone is harmless, so it is allowed.
       allow delete: if signedIn()
-        && (request.auth.uid == deviceId
+        && (resource == null
+            || request.auth.uid == deviceId
             || (isParent() && resource.data.familyId == request.auth.uid));
     }
   }

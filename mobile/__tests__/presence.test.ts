@@ -1,0 +1,67 @@
+import {
+  formatLastSeen,
+  getPresence,
+  ONLINE_WINDOW_MS,
+} from '../src/pairing/presence';
+import type { ChildRecord } from '../src/pairing/types';
+
+const NOW = 1_800_000_000_000;
+const MIN = 60 * 1000;
+
+function child(overrides: Partial<ChildRecord>): ChildRecord {
+  return {
+    id: 'c1',
+    name: 'Ali',
+    status: 'connected',
+    deviceId: 'd1',
+    deviceModel: 'Phone',
+    createdAtMs: NOW - 60 * MIN,
+    pairedAtMs: null,
+    lastSeenAtMs: null,
+    ...overrides,
+  };
+}
+
+describe('getPresence', () => {
+  test('a child without a phone is waiting', () => {
+    expect(getPresence(child({ status: 'waiting' }), NOW)).toEqual({
+      kind: 'waiting',
+    });
+  });
+
+  test('a recent heartbeat means online', () => {
+    expect(getPresence(child({ lastSeenAtMs: NOW - MIN }), NOW)).toEqual({
+      kind: 'online',
+    });
+  });
+
+  test('just after pairing counts as online', () => {
+    expect(getPresence(child({ pairedAtMs: NOW - MIN }), NOW)).toEqual({
+      kind: 'online',
+    });
+  });
+
+  test('an old heartbeat means offline, with the time it was last seen', () => {
+    const last = NOW - ONLINE_WINDOW_MS - 1;
+    expect(getPresence(child({ lastSeenAtMs: last }), NOW)).toEqual({
+      kind: 'offline',
+      lastSeenMs: last,
+    });
+  });
+
+  test('linked with no activity recorded yet', () => {
+    expect(getPresence(child({}), NOW)).toEqual({ kind: 'connected' });
+  });
+});
+
+describe('formatLastSeen', () => {
+  test.each([
+    [20 * 1000, 'Last seen just now'],
+    [5 * MIN, 'Last seen 5 min ago'],
+    [3 * 60 * MIN, 'Last seen 3 h ago'],
+    [24 * 60 * MIN, 'Last seen 1 day ago'],
+    [3 * 24 * 60 * MIN, 'Last seen 3 days ago'],
+  ])('%i ms ago → %s', (ago, text) => {
+    expect(formatLastSeen(NOW - ago, NOW)).toBe(text);
+  });
+});

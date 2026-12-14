@@ -18,6 +18,7 @@ import {
 } from '../../shared/components';
 import { useRole } from '../../shared/state/RoleProvider';
 import { useDeviceLink } from '../../pairing/useDeviceLink';
+import { useHeartbeat } from '../../pairing/useHeartbeat';
 import { redeemPairingCode } from '../../pairing/deviceRepository';
 import { getPairingErrorMessage } from '../../pairing/pairingErrors';
 import {
@@ -35,6 +36,7 @@ export function ChildHomeScreen({
 }: RootScreenProps<'ChildHome'>) {
   const link = useDeviceLink();
   const { resetRole } = useRole();
+  useHeartbeat(link.status === 'linked' ? link.link : null);
 
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);

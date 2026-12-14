@@ -149,7 +149,8 @@ jest.mock('react-native-keyboard-controller', () =>
 
 /**
  * Fake Firestore kept in memory. Supports the calls the app makes:
- * doc, collection, query/orderBy, getDoc, setDoc, writeBatch and onSnapshot.
+ * doc, collection, query/orderBy, getDoc, setDoc, updateDoc, deleteDoc,
+ * writeBatch (set/update/delete) and onSnapshot.
  * Tests use __mock to seed data, read it back, or make the next write fail.
  */
 jest.mock('@react-native-firebase/firestore', () => {
@@ -224,6 +225,8 @@ jest.mock('@react-native-firebase/firestore', () => {
         });
       }
       mockStore.set(write.ref.path, { ...current, ...resolve(write.data) });
+    } else if (write.type === 'delete') {
+      mockStore.delete(write.ref.path);
     }
   };
 
@@ -233,6 +236,20 @@ jest.mock('@react-native-firebase/firestore', () => {
       mockFailures.nextCommit = null;
       throw Object.assign(new Error(code), { code });
     }
+    // Like Firestore, a batch is all-or-nothing: check before applying.
+    const exists = new Set(mockStore.keys());
+    writes.forEach(write => {
+      if (write.type === 'update' && !exists.has(write.ref.path)) {
+        throw Object.assign(new Error('not-found'), {
+          code: 'firestore/not-found',
+        });
+      }
+      if (write.type === 'set') {
+        exists.add(write.ref.path);
+      } else if (write.type === 'delete') {
+        exists.delete(write.ref.path);
+      }
+    });
     writes.forEach(applyWrite);
     notifyAll();
   };
@@ -264,6 +281,10 @@ jest.mock('@react-native-firebase/firestore', () => {
     setDoc: jest.fn(async (ref, data, options = {}) =>
       commitWrites([{ type: 'set', ref, data, merge: !!options.merge }]),
     ),
+    updateDoc: jest.fn(async (ref, data) =>
+      commitWrites([{ type: 'update', ref, data }]),
+    ),
+    deleteDoc: jest.fn(async ref => commitWrites([{ type: 'delete', ref }])),
     writeBatch: jest.fn(() => {
       const writes = [];
       return {
@@ -272,6 +293,9 @@ jest.mock('@react-native-firebase/firestore', () => {
         },
         update(ref, data) {
           writes.push({ type: 'update', ref, data });
+        },
+        delete(ref) {
+          writes.push({ type: 'delete', ref });
         },
         commit: () => commitWrites(writes),
       };

@@ -1,6 +1,9 @@
+import { Alert } from 'react-native';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { PAIRING_CODE_TTL_MS } from '../src/pairing/pairingCode';
+import { HEARTBEAT_INTERVAL_MS } from '../src/pairing/presence';
 import {
+  authMock,
   firestoreMock,
   renderApp,
   resetAppState,
@@ -185,7 +188,7 @@ describe('parent: adding a child', () => {
   test('a waiting child in the list opens a fresh code', async () => {
     await seedCode();
     expect(await screen.findByText('Waiting to link')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('child-card-child-1'));
+    await fireEvent.press(screen.getByTestId('child-open-child-1'));
     expect(await screen.findByTestId('add-child-code')).toBeOnTheScreen();
     expect(screen.getByText("Link Ali's phone")).toBeOnTheScreen();
   });
@@ -332,5 +335,190 @@ describe("child's phone: linking", () => {
     await screen.unmount();
     await renderApp();
     expect(await screen.findByTestId('child-linked')).toBeOnTheScreen();
+  });
+});
+
+const CHILD_PATH = `families/${PARENT_UID}/children/child-1`;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A child already linked to the phone "device-uid". */
+async function seedLinkedChild(lastSeenAgoMs: number | null) {
+  await act(async () => {
+    firestoreMock.seed(CHILD_PATH, {
+      name: 'Ali',
+      status: 'connected',
+      deviceId: 'device-uid',
+      deviceModel: 'Xiaomi Redmi 12',
+      createdAt: timestampIn(-DAY_MS),
+      pairedAt: timestampIn(-DAY_MS),
+      ...(lastSeenAgoMs === null
+        ? {}
+        : { lastSeenAt: timestampIn(-lastSeenAgoMs) }),
+    });
+    firestoreMock.seed('devices/device-uid', {
+      familyId: PARENT_UID,
+      childId: 'child-1',
+      childName: 'Ali',
+      pairingCode: 'ABC234',
+      model: 'Xiaomi Redmi 12',
+      pairedAt: timestampIn(-DAY_MS),
+    });
+  });
+}
+
+type AlertButton = { text: string; onPress?: () => void };
+
+/** Presses a button in the most recent Alert. */
+async function pressAlertButton(spy: jest.SpyInstance, text: string) {
+  const buttons: AlertButton[] = spy.mock.calls[spy.mock.calls.length - 1][2];
+  const button = buttons.find(b => b.text === text);
+  expect(button).toBeDefined();
+  await act(async () => {
+    button!.onPress?.();
+  });
+}
+
+describe('parent: online status', () => {
+  beforeEach(async () => {
+    await renderApp({ role: 'parent', user: PARENT });
+  });
+
+  test('shows Online when the phone reported recently', async () => {
+    await seedLinkedChild(60 * 1000);
+    expect(await screen.findByText('Online')).toBeOnTheScreen();
+  });
+
+  test('shows Offline with "last seen" when the phone stopped reporting', async () => {
+    await seedLinkedChild(3 * 60 * 60 * 1000);
+    expect(await screen.findByText('Offline')).toBeOnTheScreen();
+    expect(screen.getByTestId('child-detail-child-1')).toHaveTextContent(
+      'Last seen 3 h ago · Xiaomi Redmi 12',
+    );
+  });
+
+  test('goes Offline by itself when the phone stops reporting', async () => {
+    await seedLinkedChild(0);
+    expect(await screen.findByText('Online')).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(20 * 60 * 1000);
+    });
+    expect(screen.getByText('Offline')).toBeOnTheScreen();
+  });
+});
+
+describe('parent: unlinking and removing', () => {
+  let alertSpy: jest.SpyInstance;
+
+  beforeEach(async () => {
+    alertSpy = jest.spyOn(Alert, 'alert');
+    await renderApp({ role: 'parent', user: PARENT });
+  });
+
+  afterEach(() => {
+    alertSpy.mockRestore();
+  });
+
+  test('unlinks the phone so the child can be linked again', async () => {
+    await seedLinkedChild(60 * 1000);
+    await fireEvent.press(await screen.findByTestId('child-manage-child-1'));
+    await pressAlertButton(alertSpy, 'Unlink phone');
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      "Unlink Ali's phone?",
+      expect.any(String),
+      expect.any(Array),
+    );
+    await pressAlertButton(alertSpy, 'Unlink');
+
+    expect(await screen.findByText('Waiting to link')).toBeOnTheScreen();
+    expect(firestoreMock.get(CHILD_PATH)).toMatchObject({
+      status: 'waiting',
+      deviceId: null,
+      deviceModel: null,
+      pairedAt: null,
+      lastSeenAt: null,
+    });
+    expect(firestoreMock.get('devices/device-uid')).toBeUndefined();
+  });
+
+  test('removes a child and unlinks their phone', async () => {
+    await seedLinkedChild(60 * 1000);
+    await fireEvent.press(await screen.findByTestId('child-manage-child-1'));
+    await pressAlertButton(alertSpy, 'Remove child');
+    await pressAlertButton(alertSpy, 'Remove');
+
+    expect(await screen.findByTestId('children-empty')).toBeOnTheScreen();
+    expect(firestoreMock.get(CHILD_PATH)).toBeUndefined();
+    expect(firestoreMock.get('devices/device-uid')).toBeUndefined();
+  });
+
+  test('a waiting child can only be removed', async () => {
+    await seedCode();
+    await fireEvent.press(await screen.findByTestId('child-manage-child-1'));
+    const buttons: AlertButton[] =
+      alertSpy.mock.calls[alertSpy.mock.calls.length - 1][2];
+    expect(buttons.map(b => b.text)).toEqual(['Remove child', 'Cancel']);
+  });
+
+  test('cancel changes nothing', async () => {
+    await seedLinkedChild(60 * 1000);
+    await fireEvent.press(await screen.findByTestId('child-manage-child-1'));
+    await pressAlertButton(alertSpy, 'Unlink phone');
+    await pressAlertButton(alertSpy, 'Cancel');
+    expect(firestoreMock.get(CHILD_PATH)).toMatchObject({
+      status: 'connected',
+    });
+  });
+
+  test('explains when unlinking fails', async () => {
+    await seedLinkedChild(60 * 1000);
+    await fireEvent.press(await screen.findByTestId('child-manage-child-1'));
+    await pressAlertButton(alertSpy, 'Unlink phone');
+    firestoreMock.failNextCommit('firestore/unavailable');
+    await pressAlertButton(alertSpy, 'Unlink');
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      "Couldn't unlink the phone",
+      'Check your internet connection and try again.',
+    );
+    expect(firestoreMock.get(CHILD_PATH)).toMatchObject({
+      status: 'connected',
+    });
+  });
+});
+
+describe("child's phone: heartbeat", () => {
+  test('reports right after linking and every few minutes', async () => {
+    await renderApp({ role: 'child' });
+    await screen.findByTestId('child-link');
+    await seedCode();
+    await type('pairing-code-input', 'ABC234');
+    await fireEvent.press(screen.getByTestId('link-button'));
+    await screen.findByTestId('child-linked');
+
+    const first = firestoreMock.get(CHILD_PATH)!.lastSeenAt.toMillis();
+    expect(first).toBeGreaterThan(0);
+
+    await act(async () => {
+      jest.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+    });
+    const second = firestoreMock.get(CHILD_PATH)!.lastSeenAt.toMillis();
+    expect(second).toBeGreaterThanOrEqual(first + HEARTBEAT_INTERVAL_MS);
+  });
+
+  test('goes back to the link screen when the parent unlinks it', async () => {
+    authMock.setUser(null);
+    await seedLinkedChild(60 * 1000);
+    await renderApp({ role: 'child' });
+    expect(await screen.findByTestId('child-linked')).toBeOnTheScreen();
+
+    await act(async () => {
+      firestoreMock.seed(CHILD_PATH, {
+        ...firestoreMock.get(CHILD_PATH),
+        status: 'waiting',
+        deviceId: null,
+      });
+      const store = jest.requireMock('@react-native-firebase/firestore');
+      await store.deleteDoc({ type: 'doc', path: 'devices/device-uid' });
+    });
+    expect(await screen.findByTestId('child-link')).toBeOnTheScreen();
   });
 });

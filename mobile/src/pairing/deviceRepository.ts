@@ -10,6 +10,7 @@ import {
   getFirestore,
   onSnapshot,
   serverTimestamp,
+  updateDoc,
   writeBatch,
 } from '@react-native-firebase/firestore';
 import type { DeviceLink } from './types';
@@ -147,4 +148,19 @@ export function subscribeToDeviceLink(
     },
     onError,
   );
+}
+
+/**
+ * Heartbeat: records that this phone is active, so the parent can see
+ * "Online" or "Last seen …". Fails quietly if the phone was unlinked.
+ */
+export async function sendHeartbeat(link: DeviceLink): Promise<void> {
+  try {
+    await updateDoc(
+      doc(getFirestore(), 'families', link.familyId, 'children', link.childId),
+      { lastSeenAt: serverTimestamp() },
+    );
+  } catch {
+    // Offline or unlinked: the next heartbeat will try again.
+  }
 }

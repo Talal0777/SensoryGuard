@@ -11,6 +11,8 @@ export type ChildRecord = {
   deviceModel: string | null;
   createdAtMs: number | null;
   pairedAtMs: number | null;
+  /** Last heartbeat from the linked phone. */
+  lastSeenAtMs: number | null;
 };
 
 /** pairingCodes/{code} */
