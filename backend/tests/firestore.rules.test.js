@@ -20,6 +20,7 @@ const {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   writeBatch,
 } = require('firebase/firestore');
 
@@ -270,5 +271,124 @@ describe('child phone: redeeming a code', () => {
       pairedAt: serverTimestamp(),
     });
     await assertFails(batch.commit());
+  });
+});
+
+/** Seeds a child that is already linked to DEVICE, bypassing rules. */
+async function seedConnectedChild() {
+  await seedWaitingChild({ used: true });
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'families', PARENT, 'children', CHILD), {
+      name: 'Ali',
+      status: 'connected',
+      deviceId: DEVICE,
+      deviceModel: 'Test Phone',
+      createdAt: Timestamp.now(),
+      pairedAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'devices', DEVICE), {
+      familyId: PARENT,
+      childId: CHILD,
+      childName: 'Ali',
+      pairingCode: CODE,
+      model: 'Test Phone',
+      pairedAt: Timestamp.now(),
+    });
+  });
+}
+
+/** The exact batch the app writes when a parent unlinks a phone. */
+function unlinkBatch(db) {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'families', PARENT, 'children', CHILD), {
+    status: 'waiting',
+    deviceId: null,
+    deviceModel: null,
+    pairedAt: null,
+    lastSeenAt: null,
+  });
+  batch.delete(doc(db, 'devices', DEVICE));
+  return batch;
+}
+
+describe('child phone: heartbeat', () => {
+  test('the linked phone can record when it was last seen', async () => {
+    await seedConnectedChild();
+    await assertSucceeds(
+      updateDoc(doc(deviceDb(), 'families', PARENT, 'children', CHILD), {
+        lastSeenAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  test('another phone cannot update the heartbeat', async () => {
+    await seedConnectedChild();
+    await assertFails(
+      updateDoc(doc(deviceDb(OTHER_DEVICE), 'families', PARENT, 'children', CHILD), {
+        lastSeenAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  test('the heartbeat cannot change anything else', async () => {
+    await seedConnectedChild();
+    await assertFails(
+      updateDoc(doc(deviceDb(), 'families', PARENT, 'children', CHILD), {
+        lastSeenAt: serverTimestamp(),
+        name: 'Hacked',
+      }),
+    );
+  });
+});
+
+describe('parent: unlinking and removing', () => {
+  test('the parent can unlink the phone (as the app does)', async () => {
+    await seedConnectedChild();
+    await assertSucceeds(unlinkBatch(parentDb()).commit());
+  });
+
+  test('then the same child can be linked again with a new code', async () => {
+    await seedConnectedChild();
+    await unlinkBatch(parentDb()).commit();
+    await assertSucceeds(
+      setDoc(doc(parentDb(), 'pairingCodes', 'NEW234'), {
+        familyId: PARENT,
+        childId: CHILD,
+        childName: 'Ali',
+        used: false,
+        createdAt: serverTimestamp(),
+        expiresAt: inMinutes(10),
+      }),
+    );
+    await assertSucceeds(
+      pairingBatch(deviceDb(OTHER_DEVICE), { deviceId: OTHER_DEVICE, code: 'NEW234' }).commit(),
+    );
+  });
+
+  test('another parent cannot unlink the phone', async () => {
+    await seedConnectedChild();
+    await assertFails(unlinkBatch(parentDb(OTHER_PARENT)).commit());
+  });
+
+  test('unlinking must clear the device', async () => {
+    await seedConnectedChild();
+    await assertFails(
+      updateDoc(doc(parentDb(), 'families', PARENT, 'children', CHILD), {
+        status: 'waiting',
+        deviceId: 'someone-else',
+        deviceModel: null,
+        pairedAt: null,
+      }),
+    );
+  });
+
+  test('the parent can remove a child and its phone', async () => {
+    await seedConnectedChild();
+    const db = parentDb();
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'families', PARENT, 'children', CHILD));
+    batch.delete(doc(db, 'devices', DEVICE));
+    await assertSucceeds(batch.commit());
   });
 });

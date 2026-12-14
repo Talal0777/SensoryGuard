@@ -38,6 +38,7 @@ function toChildRecord(id: string, data: Record<string, unknown>): ChildRecord {
     deviceModel: typeof data.deviceModel === 'string' ? data.deviceModel : null,
     createdAtMs: toMillis(data.createdAt),
     pairedAtMs: toMillis(data.pairedAt),
+    lastSeenAtMs: toMillis(data.lastSeenAt),
   };
 }
 
@@ -162,4 +163,42 @@ export function subscribeToChild(
     },
     onError,
   );
+}
+
+/**
+ * Unlinks the child's phone. The child goes back to "waiting", so the parent
+ * can link a phone again with a new code (for example after a reinstall).
+ * The phone's own link document is deleted in the same write.
+ */
+export async function unlinkChild(
+  parentUid: string,
+  child: Pick<ChildRecord, 'id' | 'deviceId'>,
+): Promise<void> {
+  const db = getFirestore();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'families', parentUid, 'children', child.id), {
+    status: 'waiting',
+    deviceId: null,
+    deviceModel: null,
+    pairedAt: null,
+    lastSeenAt: null,
+  });
+  if (child.deviceId) {
+    batch.delete(doc(db, 'devices', child.deviceId));
+  }
+  await batch.commit();
+}
+
+/** Removes a child from the family and unlinks their phone, if any. */
+export async function removeChild(
+  parentUid: string,
+  child: Pick<ChildRecord, 'id' | 'deviceId'>,
+): Promise<void> {
+  const db = getFirestore();
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'families', parentUid, 'children', child.id));
+  if (child.deviceId) {
+    batch.delete(doc(db, 'devices', child.deviceId));
+  }
+  await batch.commit();
 }

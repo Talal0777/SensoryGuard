@@ -18,6 +18,8 @@ import {
 } from '../../shared/components';
 import { useRole } from '../../shared/state/RoleProvider';
 import { useChildren } from '../../pairing/useChildren';
+import { removeChild, unlinkChild } from '../../pairing/familyRepository';
+import { useNow } from '../../shared/hooks/useNow';
 import type { ChildRecord } from '../../pairing/types';
 import type { RootScreenProps } from '../../navigation/types';
 import { colors, radius, spacing, typography } from '../../theme';
@@ -30,6 +32,8 @@ export function ParentHomeScreen({
   const { resetRole } = useRole();
   const { children, loading, error } = useChildren(profile?.uid);
   const [loggingOut, setLoggingOut] = useState(false);
+  // Refresh "Online" / "Last seen" labels every 30 seconds.
+  const nowMs = useNow(30 * 1000);
 
   const firstName = profile?.displayName?.trim().split(/\s+/)[0];
 
@@ -61,6 +65,68 @@ export function ParentHomeScreen({
       childId: child.id,
       childName: child.name,
     });
+
+  const runAction = async (action: () => Promise<void>, failTitle: string) => {
+    try {
+      await action();
+      // The children listener updates the list.
+    } catch {
+      Alert.alert(failTitle, 'Check your internet connection and try again.');
+    }
+  };
+
+  const confirmUnlink = (child: ChildRecord) => {
+    Alert.alert(
+      `Unlink ${child.name}'s phone?`,
+      'SensoryGuard will stop protecting that phone. You can link a phone again with a new code.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Unlink',
+          style: 'destructive',
+          onPress: () =>
+            runAction(
+              () => unlinkChild(profile!.uid, child),
+              "Couldn't unlink the phone",
+            ),
+        },
+      ],
+    );
+  };
+
+  const confirmRemove = (child: ChildRecord) => {
+    Alert.alert(
+      `Remove ${child.name}?`,
+      `${child.name} will be removed from your list and their phone will be unlinked.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: () =>
+            runAction(
+              () => removeChild(profile!.uid, child),
+              "Couldn't remove the child",
+            ),
+        },
+      ],
+    );
+  };
+
+  const manageChild = (child: ChildRecord) => {
+    const linked = child.status === 'connected';
+    Alert.alert(child.name, 'What would you like to do?', [
+      ...(linked
+        ? [{ text: 'Unlink phone', onPress: () => confirmUnlink(child) }]
+        : []),
+      {
+        text: 'Remove child',
+        style: 'destructive' as const,
+        onPress: () => confirmRemove(child),
+      },
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+  };
 
   return (
     <ScreenContainer padded={false}>
@@ -98,7 +164,13 @@ export function ParentHomeScreen({
           </View>
         ) : (
           children.map(child => (
-            <ChildCard key={child.id} child={child} onShowCode={showCode} />
+            <ChildCard
+              key={child.id}
+              child={child}
+              nowMs={nowMs}
+              onShowCode={showCode}
+              onManage={manageChild}
+            />
           ))
         )}
 
