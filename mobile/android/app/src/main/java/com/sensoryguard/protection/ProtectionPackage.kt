@@ -1,0 +1,29 @@
+package com.sensoryguard.protection
+
+import com.facebook.react.BaseReactPackage
+import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.module.model.ReactModuleInfo
+import com.facebook.react.module.model.ReactModuleInfoProvider
+
+/** Registers the protection TurboModule with React Native. */
+class ProtectionPackage : BaseReactPackage() {
+
+  override fun getModule(name: String, reactContext: ReactApplicationContext): NativeModule? =
+      if (name == ProtectionModule.NAME) ProtectionModule(reactContext) else null
+
+  override fun getReactModuleInfoProvider(): ReactModuleInfoProvider =
+      ReactModuleInfoProvider {
+        mapOf(
+            ProtectionModule.NAME to
+                ReactModuleInfo(
+                    ProtectionModule.NAME, // name
+                    ProtectionModule.NAME, // className
+                    false, // canOverrideExistingModule
+                    false, // needsEagerInit
+                    false, // isCxxModule
+                    true, // isTurboModule
+                ),
+        )
+      }
+}

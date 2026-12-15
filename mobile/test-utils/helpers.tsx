@@ -30,6 +30,21 @@ export const firestoreMock: FirestoreMock = jest.requireMock(
   '@react-native-firebase/firestore',
 ).__mock;
 
+type ProtectionMock = {
+  set: (status: Partial<Record<string, boolean | number | string>>) => void;
+  reset: () => void;
+};
+
+/** Controls for the fake native protection module (jest.setup.js). */
+export const protectionMock: ProtectionMock = jest.requireMock(
+  '../src/native/NativeProtection',
+).__mock;
+
+/** The fake native protection module's functions, to check calls. */
+export const nativeProtection = jest.requireMock(
+  '../src/native/NativeProtection',
+).default;
+
 /** Builds a Firestore Timestamp from the fake module. */
 export function timestampIn(ms: number) {
   const { Timestamp } = jest.requireMock('@react-native-firebase/firestore');
@@ -44,6 +59,7 @@ export function scanQr(...values: string[]) {
 export async function resetAppState() {
   authMock.reset();
   firestoreMock.reset();
+  protectionMock.reset();
   await AsyncStorage.clear();
   jest.clearAllMocks();
 }
