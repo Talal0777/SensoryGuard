@@ -77,3 +77,7 @@ yarn-error.log
 # Firebase config (never commit)
 google-services.json
 .env
+
+# Build logs (gradlew ... > build-log.txt)
+*.log
+build-log.txt

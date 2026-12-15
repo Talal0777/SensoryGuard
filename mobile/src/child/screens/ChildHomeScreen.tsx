@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   FormMessage,
   Logo,
@@ -16,9 +18,11 @@ import {
   SecondaryButton,
   TextField,
 } from '../../shared/components';
+import { ScreenHeader } from '../../shared/components/ScreenHeader';
 import { useRole } from '../../shared/state/RoleProvider';
 import { useDeviceLink } from '../../pairing/useDeviceLink';
 import { useHeartbeat } from '../../pairing/useHeartbeat';
+import { ProtectionSetup } from '../components/ProtectionSetup';
 import { redeemPairingCode } from '../../pairing/deviceRepository';
 import { getPairingErrorMessage } from '../../pairing/pairingErrors';
 import {
@@ -43,10 +47,30 @@ export function ChildHomeScreen({
   const [formError, setFormError] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
 
-  const handleResetRole = async () => {
+  const handleResetRole = useCallback(async () => {
     await logOut().catch(() => undefined);
     await resetRole();
-  };
+  }, [resetRole]);
+
+  // Before this phone is linked, "back" (button or Android gesture) returns to
+  // the role choice. Once linked, the phone stays in child mode: only the
+  // parent can unlink it.
+  const canGoBack = link.status === 'unlinked' && !linking;
+  useFocusEffect(
+    useCallback(() => {
+      if (!canGoBack) {
+        return undefined;
+      }
+      const subscription = BackHandler.addEventListener(
+        'hardwareBackPress',
+        () => {
+          handleResetRole();
+          return true;
+        },
+      );
+      return () => subscription.remove();
+    }, [canGoBack, handleResetRole]),
+  );
 
   // Guards against double taps: a second request would fail as "already used".
   const linkingRef = useRef(false);
@@ -148,11 +172,7 @@ export function ChildHomeScreen({
             </Text>
           </View>
 
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Coming next</Text>
-            <Text style={styles.step}>• Allow the required permissions</Text>
-            <Text style={styles.step}>• Turn on protection</Text>
-          </View>
+          <ProtectionSetup />
 
           <View style={styles.spacer} />
           {devButton}
@@ -170,6 +190,7 @@ export function ChildHomeScreen({
         keyboardShouldPersistTaps="handled"
         testID="child-link"
       >
+        <ScreenHeader onBack={canGoBack ? handleResetRole : undefined} />
         <View style={styles.header}>
           <Logo size={56} />
           <Text style={styles.title}>Link to your parent</Text>
@@ -260,23 +281,6 @@ const styles = StyleSheet.create({
   linkedText: {
     ...typography.body,
     fontSize: 15,
-    marginTop: spacing.xs,
-  },
-  card: {
-    marginTop: spacing.lg,
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    backgroundColor: colors.primaryLight,
-    borderWidth: 1,
-    borderColor: colors.primaryBorder,
-  },
-  cardTitle: {
-    ...typography.label,
-    color: colors.primary,
-    marginBottom: spacing.sm,
-  },
-  step: {
-    ...typography.body,
     marginTop: spacing.xs,
   },
   spacer: {

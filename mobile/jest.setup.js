@@ -375,3 +375,42 @@ jest.mock('react-native-vision-camera-barcode-scanner', () => {
     },
   };
 });
+
+/**
+ * Fake native protection module (the real one is Kotlin, Android only).
+ * Tests change what the "phone" reports with __mock.set().
+ */
+jest.mock('./src/native/NativeProtection', () => {
+  const initial = {
+    accessibilityEnabled: false,
+    testMode: false,
+    shortsDetected: 0,
+    lastShortAtMs: 0,
+    debugInfo: '',
+  };
+  const mockStatus = { ...initial };
+  return {
+    __esModule: true,
+    default: {
+      getStatus: jest.fn(async () => ({ ...mockStatus })),
+      openAccessibilitySettings: jest.fn(),
+      openAppSettings: jest.fn(),
+      setTestMode: jest.fn(enabled => {
+        mockStatus.testMode = enabled;
+      }),
+      showTestOverlay: jest.fn(),
+      resetCounter: jest.fn(() => {
+        mockStatus.shortsDetected = 0;
+        mockStatus.lastShortAtMs = 0;
+      }),
+    },
+    __mock: {
+      set(partial) {
+        Object.assign(mockStatus, partial);
+      },
+      reset() {
+        Object.assign(mockStatus, initial);
+      },
+    },
+  };
+});

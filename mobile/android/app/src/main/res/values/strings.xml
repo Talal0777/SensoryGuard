@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">SensoryGuard</string>
+    <string name="accessibility_label">SensoryGuard protection</string>
+    <string name="accessibility_description">Lets SensoryGuard notice YouTube Shorts on this phone and cover Shorts that are harmful for children. SensoryGuard does not read your messages or passwords.</string>
 </resources>
