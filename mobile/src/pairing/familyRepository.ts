@@ -1,12 +1,14 @@
 import {
   collection,
   doc,
+  getDocs,
   getFirestore,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   Timestamp,
+  updateDoc,
   writeBatch,
 } from '@react-native-firebase/firestore';
 import { generatePairingCode, PAIRING_CODE_TTL_MS } from './pairingCode';
@@ -39,6 +41,18 @@ function toChildRecord(id: string, data: Record<string, unknown>): ChildRecord {
     createdAtMs: toMillis(data.createdAt),
     pairedAtMs: toMillis(data.pairedAt),
     lastSeenAtMs: toMillis(data.lastSeenAt),
+    protectionOn:
+      typeof data.protectionOn === 'boolean' ? data.protectionOn : null,
+    protectionChangedAtMs: toMillis(data.protectionChangedAt),
+    uninstallProtectionOn:
+      typeof data.uninstallProtectionOn === 'boolean'
+        ? data.uninstallProtectionOn
+        : null,
+    demoMode: data.demoMode === true,
+    dailyLimit:
+      typeof data.dailyLimit === 'number' && data.dailyLimit > 0
+        ? Math.floor(data.dailyLimit)
+        : 0,
   };
 }
 
@@ -182,6 +196,9 @@ export async function unlinkChild(
     deviceModel: null,
     pairedAt: null,
     lastSeenAt: null,
+    protectionOn: null,
+    protectionChangedAt: null,
+    uninstallProtectionOn: null,
   });
   if (child.deviceId) {
     batch.delete(doc(db, 'devices', child.deviceId));
@@ -189,12 +206,65 @@ export async function unlinkChild(
   await batch.commit();
 }
 
-/** Removes a child from the family and unlinks their phone, if any. */
+/** Renames a child. */
+export async function renameChild(
+  parentUid: string,
+  childId: string,
+  rawName: string,
+): Promise<void> {
+  const name = rawName.trim().slice(0, MAX_CHILD_NAME_LENGTH);
+  await updateDoc(
+    doc(getFirestore(), 'families', parentUid, 'children', childId),
+    {
+      name,
+    },
+  );
+}
+
+export type ChildControls = {
+  demoMode?: boolean;
+  dailyLimit?: number;
+};
+
+/** Changes the parent's controls for a child's phone. */
+export async function updateChildControls(
+  parentUid: string,
+  childId: string,
+  controls: ChildControls,
+): Promise<void> {
+  await updateDoc(
+    doc(getFirestore(), 'families', parentUid, 'children', childId),
+    controls,
+  );
+}
+
+/** Firestore allows at most 500 writes in one batch. */
+const MAX_BATCH_WRITES = 450;
+
+/**
+ * Removes a child from the family and unlinks their phone, if any.
+ * The child's daily reports are deleted first.
+ */
 export async function removeChild(
   parentUid: string,
   child: Pick<ChildRecord, 'id' | 'deviceId'>,
 ): Promise<void> {
   const db = getFirestore();
+  const days = await getDocs(
+    collection(db, 'families', parentUid, 'children', child.id, 'days'),
+  );
+  for (let start = 0; start < days.docs.length; start += MAX_BATCH_WRITES) {
+    const daysBatch = writeBatch(db);
+    days.docs
+      .slice(start, start + MAX_BATCH_WRITES)
+      .forEach(day =>
+        daysBatch.delete(
+          doc(db, 'families', parentUid, 'children', child.id, 'days', day.id),
+        ),
+      );
+    await daysBatch.commit();
+  }
+
   const batch = writeBatch(db);
   batch.delete(doc(db, 'families', parentUid, 'children', child.id));
   if (child.deviceId) {

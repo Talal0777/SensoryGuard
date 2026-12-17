@@ -4,8 +4,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -18,15 +16,17 @@ import com.facebook.react.bridge.ReactApplicationContext
 class ProtectionModule(reactContext: ReactApplicationContext) :
     NativeProtectionSpec(reactContext) {
 
-  private val handler = Handler(Looper.getMainLooper())
-
   override fun getStatus(promise: Promise) {
     val context = reactApplicationContext
+    val (seenToday, hiddenToday) = ProtectionStore.todayCounts(context, CloudReporter.today())
     val status =
         Arguments.createMap().apply {
           putBoolean("accessibilityEnabled", isAccessibilityEnabled(context))
-          putBoolean("testMode", ProtectionStore.isTestMode(context))
-          putInt("shortsDetected", ProtectionStore.shortsDetected(context))
+          putBoolean("uninstallProtectionEnabled", UninstallGuard.isActive(context))
+          putBoolean("demoMode", ProtectionStore.isDemoMode(context))
+          putInt("dailyLimit", ProtectionStore.dailyLimit(context))
+          putInt("seenToday", seenToday)
+          putInt("hiddenToday", hiddenToday)
           putDouble("lastShortAtMs", ProtectionStore.lastShortAtMs(context).toDouble())
           putString("debugInfo", ProtectionStore.debugInfo(context))
         }
@@ -46,19 +46,26 @@ class ProtectionModule(reactContext: ReactApplicationContext) :
     )
   }
 
-  override fun setTestMode(enabled: Boolean) {
-    ProtectionStore.setTestMode(reactApplicationContext, enabled)
+  override fun enableUninstallProtection() {
+    val intent = UninstallGuard.enableIntent(reactApplicationContext)
+    val activity = reactApplicationContext.currentActivity
+    try {
+      if (activity != null) {
+        activity.startActivity(intent)
+      } else {
+        reactApplicationContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      }
+    } catch (ignored: RuntimeException) {
+      // No device admin screen on this phone: nothing more can be done.
+    }
   }
 
-  override fun showTestOverlay(delayMs: Double) {
-    handler.postDelayed(
-        { ShortsAccessibilityService.instance?.showTestOverlay() },
-        delayMs.toLong().coerceIn(0L, 60_000L),
-    )
+  override fun setLink(familyId: String, childId: String) {
+    ProtectionStore.setLink(reactApplicationContext, familyId, childId)
   }
 
-  override fun resetCounter() {
-    ProtectionStore.resetCounter(reactApplicationContext)
+  override fun sendHeartbeat() {
+    CloudReporter.heartbeat(reactApplicationContext)
   }
 
   private fun startSettings(intent: Intent) {

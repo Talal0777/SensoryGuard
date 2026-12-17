@@ -15,9 +15,14 @@ test('maps common Firebase errors', () => {
   );
 });
 
-test('explains a Google setup problem (wrong SHA-1)', () => {
-  expect(getAuthErrorMessage(withCode(10))).toMatch(/SHA-1/);
-  expect(getAuthErrorMessage(withCode('DEVELOPER_ERROR'))).toMatch(/SHA-1/);
+test('a Google setup problem suggests email and password instead', () => {
+  expect(getAuthErrorMessage(withCode(10))).toMatch(
+    /Log in with your email and password instead/,
+  );
+  expect(getAuthErrorMessage(withCode('DEVELOPER_ERROR'))).toMatch(
+    /Log in with your email and password instead/,
+  );
+  expect(getAuthErrorMessage(withCode(10))).not.toMatch(/SHA-1/);
 });
 
 test('explains missing Google Play services', () => {

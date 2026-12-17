@@ -14,6 +14,8 @@ import { SignUpScreen } from '../auth/screens/SignUpScreen';
 import { ForgotPasswordScreen } from '../auth/screens/ForgotPasswordScreen';
 import { ParentHomeScreen } from '../parent/screens/ParentHomeScreen';
 import { AddChildScreen } from '../parent/screens/AddChildScreen';
+import { ChildDetailScreen } from '../parent/screens/ChildDetailScreen';
+import { SettingsScreen } from '../parent/screens/SettingsScreen';
 import { ChildHomeScreen } from '../child/screens/ChildHomeScreen';
 import { ScanCodeScreen } from '../child/screens/ScanCodeScreen';
 
@@ -34,7 +36,7 @@ function useMinimumDelay(ms: number): boolean {
  *   no role chosen     → RoleSelect
  *   child              → ChildHome, ScanCode (phone signs in anonymously)
  *   parent, logged out → Login, SignUp, ForgotPassword
- *   parent, logged in  → ParentHome, AddChild
+ *   parent, logged in  → ParentHome, AddChild, ChildDetail, Settings
  * Changing the role or logging in/out switches the screens automatically.
  */
 export function RootNavigator() {
@@ -80,6 +82,8 @@ export function RootNavigator() {
         <Stack.Group screenOptions={{ animation: 'slide_from_right' }}>
           <Stack.Screen name="ParentHome" component={ParentHomeScreen} />
           <Stack.Screen name="AddChild" component={AddChildScreen} />
+          <Stack.Screen name="ChildDetail" component={ChildDetailScreen} />
+          <Stack.Screen name="Settings" component={SettingsScreen} />
         </Stack.Group>
       )}
     </Stack.Navigator>

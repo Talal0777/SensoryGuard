@@ -5,6 +5,8 @@ rules_version = '2';
 // Collections:
 //   families/{parentUid}                      one family per parent account
 //   families/{parentUid}/children/{childId}   child profiles
+//   families/{parentUid}/children/{childId}/days/{yyyy-mm-dd}
+//                                             daily Shorts counts from the phone
 //   pairingCodes/{code}                       short-lived codes shown as a QR
 //   devices/{deviceUid}                        a child's phone (anonymous user)
 //
@@ -31,6 +33,11 @@ service cloud.firestore {
       return name is string && name.size() >= 1 && name.size() <= 40;
     }
 
+    // Daily Shorts limit set by the parent: 0 means no limit.
+    function validLimit(limit) {
+      return limit is int && limit >= 0 && limit <= 1000;
+    }
+
     // ---------------------------------------------------------------- families
     match /families/{familyId} {
       allow read, delete: if ownsFamily(familyId);
@@ -41,6 +48,9 @@ service cloud.firestore {
       match /children/{childId} {
         allow read, delete: if ownsFamily(familyId);
 
+        // The linked phone reads its own profile to follow the parent's controls.
+        allow get: if signedIn() && resource.data.deviceId == request.auth.uid;
+
         allow create: if ownsFamily(familyId)
           && request.resource.data.keys().hasOnly(
                ['name', 'status', 'deviceId', 'deviceModel', 'createdAt', 'pairedAt'])
@@ -49,28 +59,45 @@ service cloud.firestore {
           && request.resource.data.deviceId == null
           && request.resource.data.pairedAt == null;
 
-        // The parent may rename a child.
+        // The parent may rename a child and change its controls:
+        // demo mode (cover every Short) and the daily Shorts limit.
         allow update: if ownsFamily(familyId)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
-          && validName(request.resource.data.name);
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['name', 'demoMode', 'dailyLimit'])
+          && validName(request.resource.data.name)
+          && request.resource.data.get('demoMode', false) is bool
+          && validLimit(request.resource.data.get('dailyLimit', 0));
 
         // The parent may unlink the child's phone: the child goes back to
         // "waiting" with no device, so a new code can link a phone again.
         allow update: if ownsFamily(familyId)
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['status', 'deviceId', 'deviceModel', 'pairedAt', 'lastSeenAt'])
+               .hasOnly(['status', 'deviceId', 'deviceModel', 'pairedAt', 'lastSeenAt',
+                         'protectionOn', 'protectionChangedAt', 'uninstallProtectionOn'])
           && request.resource.data.status == 'waiting'
           && request.resource.data.deviceId == null
           && request.resource.data.deviceModel == null
           && request.resource.data.pairedAt == null
-          && request.resource.data.get('lastSeenAt', null) == null;
+          && request.resource.data.get('lastSeenAt', null) == null
+          && request.resource.data.get('protectionOn', null) == null
+          && request.resource.data.get('protectionChangedAt', null) == null
+          && request.resource.data.get('uninstallProtectionOn', null) == null;
 
-        // Heartbeat: the linked phone records when it was last active.
+        // Heartbeat: the linked phone records when it was last active,
+        // whether protection (the accessibility service) is switched on and
+        // whether uninstall protection (device admin) is switched on.
         allow update: if signedIn()
           && resource.data.status == 'connected'
           && resource.data.deviceId == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeenAt'])
-          && request.resource.data.lastSeenAt == request.time;
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['lastSeenAt', 'protectionOn', 'protectionChangedAt',
+                         'uninstallProtectionOn'])
+          && request.resource.data.lastSeenAt == request.time
+          && request.resource.data.get('protectionOn', true) is bool
+          && request.resource.data.get('uninstallProtectionOn', true) is bool
+          && (!request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['protectionChangedAt'])
+              || request.resource.data.protectionChangedAt == request.time);
 
         // The child's phone marks itself as connected while pairing.
         // It must be creating its own devices/{uid} link to this child in
@@ -84,6 +111,36 @@ service cloud.firestore {
           && request.resource.data.pairedAt == request.time
           && getAfter(/databases/$(database)/documents/devices/$(request.auth.uid)).data.familyId == familyId
           && getAfter(/databases/$(database)/documents/devices/$(request.auth.uid)).data.childId == childId;
+
+        // Daily counts written by the linked phone: how many Shorts it saw
+        // and how many it hid. Counts only go up; the parent reads them.
+        match /days/{day} {
+          function child() {
+            return get(/databases/$(database)/documents/families/$(familyId)/children/$(childId)).data;
+          }
+
+          function isLinkedPhone() {
+            return signedIn()
+              && child().status == 'connected'
+              && child().deviceId == request.auth.uid;
+          }
+
+          function validCounts() {
+            return day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+              && request.resource.data.keys().hasOnly(['seen', 'hidden', 'updatedAt'])
+              && request.resource.data.seen is int
+              && request.resource.data.seen >= 0
+              && request.resource.data.hidden is int
+              && request.resource.data.hidden >= 0
+              && request.resource.data.updatedAt == request.time;
+          }
+
+          allow read, delete: if ownsFamily(familyId);
+          allow create: if isLinkedPhone() && validCounts();
+          allow update: if isLinkedPhone() && validCounts()
+            && request.resource.data.seen >= resource.data.seen
+            && request.resource.data.hidden >= resource.data.hidden;
+        }
       }
     }
 

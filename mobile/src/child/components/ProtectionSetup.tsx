@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import {
   PrimaryButton,
   SecondaryButton,
@@ -7,45 +7,23 @@ import {
 } from '../../shared/components';
 import { StatusPill } from '../../shared/components/StatusPill';
 import { useProtectionStatus } from '../../protection/useProtectionStatus';
-import {
-  protectionActions,
-  TEST_OVERLAY_DELAY_MS,
-} from '../../protection/protectionActions';
+import { protectionActions } from '../../protection/protectionActions';
+import type { ProtectionStatus } from '../../native/NativeProtection';
 import { colors, radius, spacing, typography } from '../../theme';
 
-function formatTime(ms: number): string {
-  const date = new Date(ms);
-  const hh = date.getHours().toString().padStart(2, '0');
-  const mm = date.getMinutes().toString().padStart(2, '0');
-  return `${hh}:${mm}`;
-}
-
 /**
- * Child-mode setup: turn on SensoryGuard's accessibility service, then see
- * that Shorts are being detected. Test mode demonstrates the black cover.
+ * Child mode: guides the two setup steps (protection and uninstall
+ * protection), then shows today's Shorts and the parent's controls.
  */
 export function ProtectionSetup() {
-  const { available, status, refresh } = useProtectionStatus();
-  const [showHelp, setShowHelp] = useState(false);
-  const [testQueued, setTestQueued] = useState(false);
-  const [showDetails, setShowDetails] = useState(false);
-  const testTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (testTimer.current) {
-        clearTimeout(testTimer.current);
-      }
-    },
-    [],
-  );
+  const { available, status } = useProtectionStatus();
 
   if (!available) {
     return (
       <View style={styles.card} testID="protection-unavailable">
         <Text style={styles.cardTitle}>Protection</Text>
         <Text style={styles.text}>
-          Protection works on Android phones only.
+          Protection is available on Android phones.
         </Text>
       </View>
     );
@@ -60,78 +38,141 @@ export function ProtectionSetup() {
     );
   }
 
-  // ---------------------------------------------- step 1: accessibility off
-  if (!status.accessibilityEnabled) {
-    return (
-      <View style={styles.card} testID="protection-setup">
-        <View style={styles.row}>
-          <Text style={styles.cardTitle}>Turn on protection</Text>
-          <StatusPill tone="warning" label="Off" />
-        </View>
-        <Text style={styles.text}>
-          SensoryGuard needs Android's Accessibility permission to notice
-          YouTube Shorts and cover harmful ones.
-        </Text>
-        <Text style={styles.step}>1. Tap the button below.</Text>
-        <Text style={styles.step}>
-          2. Open "Downloaded apps" (or "Installed apps") and tap SensoryGuard
-          protection.
-        </Text>
-        <Text style={styles.step}>3. Switch it on and tap Allow.</Text>
+  const setupDone =
+    status.accessibilityEnabled && status.uninstallProtectionEnabled;
 
+  return (
+    <>
+      {setupDone ? null : <SetupSteps status={status} />}
+      {status.accessibilityEnabled ? <TodayCard status={status} /> : null}
+      {__DEV__ && status.debugInfo ? (
+        <Text style={styles.debug} testID="protection-debug">
+          {status.debugInfo}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
+/** "Finish setting up": one row per step, with a button for the next one. */
+function SetupSteps({ status }: { status: ProtectionStatus }) {
+  const [showHelp, setShowHelp] = useState(false);
+  const doneCount =
+    Number(status.accessibilityEnabled) +
+    Number(status.uninstallProtectionEnabled);
+
+  return (
+    <View style={styles.card} testID="protection-setup">
+      <View style={styles.row}>
+        <Text style={styles.cardTitle}>Finish setting up</Text>
+        <StatusPill tone="warning" label={`${doneCount} of 2 done`} />
+      </View>
+      <Text style={styles.text}>
+        Ask your parent to help you with these steps.
+      </Text>
+
+      <SetupStep
+        number={1}
+        title="Turn on protection"
+        text={
+          'Lets SensoryGuard notice YouTube Shorts. In Accessibility, open "Downloaded apps" (or "Installed apps"), tap SensoryGuard protection, switch it on and tap Allow.'
+        }
+        done={status.accessibilityEnabled}
+        testID="step-protection"
+      >
         <PrimaryButton
           testID="open-accessibility-button"
           title="Open Accessibility settings"
           onPress={protectionActions.openAccessibilitySettings}
           style={styles.button}
         />
+      </SetupStep>
 
-        <TextLink
-          testID="restricted-help-link"
-          title={showHelp ? 'Hide help' : 'The switch is greyed out?'}
-          onPress={() => setShowHelp(value => !value)}
+      <SetupStep
+        number={2}
+        title="Turn on uninstall protection"
+        text="Stops SensoryGuard from being removed without your parent knowing. It cannot lock or change anything on this phone."
+        done={status.uninstallProtectionEnabled}
+        testID="step-uninstall"
+      >
+        <PrimaryButton
+          testID="enable-uninstall-button"
+          title="Turn on uninstall protection"
+          onPress={protectionActions.enableUninstallProtection}
+          disabled={!status.accessibilityEnabled}
+          style={styles.button}
         />
-        {showHelp ? (
-          <View style={styles.help} testID="restricted-help">
-            <Text style={styles.helpText}>
-              Android blocks this setting for apps installed from an APK file.
-              To allow it:
-            </Text>
-            <Text style={styles.helpText}>
-              1. Tap "Open App info" below.{'\n'}
-              2. Tap ⋮ (top right) → "Allow restricted settings" and confirm.
-              {'\n'}
-              3. Come back and switch on SensoryGuard protection.
-            </Text>
-            <SecondaryButton
-              testID="open-app-settings-button"
-              title="Open App info"
-              onPress={protectionActions.openAppSettings}
-              style={styles.button}
-            />
-          </View>
-        ) : null}
+      </SetupStep>
+
+      <TextLink
+        testID="restricted-help-link"
+        title={showHelp ? 'Hide help' : 'A switch is greyed out?'}
+        onPress={() => setShowHelp(value => !value)}
+      />
+      {showHelp ? (
+        <View style={styles.help} testID="restricted-help">
+          <Text style={styles.helpText}>
+            Android blocks these settings for apps installed from an APK file.
+            To allow them:
+          </Text>
+          <Text style={styles.helpText}>
+            1. Tap "Open App info" below.{'\n'}
+            2. Tap ⋮ (top right) → "Allow restricted settings" and confirm.
+            {'\n'}
+            3. Come back and try again.
+          </Text>
+          <SecondaryButton
+            testID="open-app-settings-button"
+            title="Open App info"
+            onPress={protectionActions.openAppSettings}
+            style={styles.button}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+type StepProps = {
+  number: number;
+  title: string;
+  text: string;
+  done: boolean;
+  testID: string;
+  children: React.ReactNode;
+};
+
+function SetupStep({ number, title, text, done, testID, children }: StepProps) {
+  return (
+    <View style={styles.step} testID={testID}>
+      <View style={[styles.badge, done && styles.badgeDone]}>
+        <Text style={[styles.badgeText, done && styles.badgeTextDone]}>
+          {done ? '✓' : String(number)}
+        </Text>
       </View>
-    );
-  }
+      <View style={styles.stepBody}>
+        <Text style={[styles.stepTitle, done && styles.stepTitleDone]}>
+          {title}
+        </Text>
+        {done ? (
+          <Text style={styles.caption} testID={`${testID}-done`}>
+            Done
+          </Text>
+        ) : (
+          <>
+            <Text style={styles.caption}>{text}</Text>
+            {children}
+          </>
+        )}
+      </View>
+    </View>
+  );
+}
 
-  // --------------------------------------------------- protection running
-  const toggleTestMode = (enabled: boolean) => {
-    protectionActions.setTestMode(enabled);
-    refresh();
-  };
-
-  const queueTestOverlay = () => {
-    if (testQueued) {
-      return;
-    }
-    protectionActions.showTestOverlay();
-    setTestQueued(true);
-    testTimer.current = setTimeout(
-      () => setTestQueued(false),
-      TEST_OVERLAY_DELAY_MS,
-    );
-  };
+/** Protection is running: today's numbers and the parent's controls. */
+function TodayCard({ status }: { status: ProtectionStatus }) {
+  const limit = status.dailyLimit;
+  const left = Math.max(0, limit - status.seenToday);
 
   return (
     <View style={styles.card} testID="protection-on">
@@ -140,63 +181,34 @@ export function ProtectionSetup() {
         <StatusPill tone="success" label="On" />
       </View>
       <Text style={styles.text}>
-        SensoryGuard is watching for YouTube Shorts on this phone.
+        SensoryGuard is checking YouTube Shorts on this phone.
       </Text>
 
-      <View style={styles.stat}>
-        <Text style={styles.statNumber} testID="shorts-detected">
-          {status.shortsDetected}
-        </Text>
-        <Text style={styles.statLabel}>
-          {status.shortsDetected === 1 ? 'Short detected' : 'Shorts detected'}
-          {status.lastShortAtMs > 0
-            ? ` · last at ${formatTime(status.lastShortAtMs)}`
-            : ''}
-        </Text>
-      </View>
-
-      <View style={styles.switchRow}>
-        <View style={styles.switchText}>
-          <Text style={styles.label}>Test mode</Text>
-          <Text style={styles.caption}>
-            Cover every Short. For trying out the cover before the AI is ready.
+      <View style={styles.stats}>
+        <View style={styles.stat}>
+          <Text style={styles.statNumber} testID="seen-today">
+            {status.seenToday}
           </Text>
+          <Text style={styles.statLabel}>Shorts today</Text>
         </View>
-        <Switch
-          testID="test-mode-switch"
-          value={status.testMode}
-          onValueChange={toggleTestMode}
-          trackColor={{ true: colors.primary, false: colors.border }}
-          thumbColor={colors.white}
-        />
+        <View style={styles.stat}>
+          <Text style={styles.statNumber} testID="hidden-today">
+            {status.hiddenToday}
+          </Text>
+          <Text style={styles.statLabel}>Hidden</Text>
+        </View>
       </View>
 
-      <SecondaryButton
-        testID="test-overlay-button"
-        title={
-          testQueued
-            ? 'Open YouTube Shorts now…'
-            : `Show test cover in ${TEST_OVERLAY_DELAY_MS / 1000} seconds`
-        }
-        onPress={queueTestOverlay}
-        style={styles.button}
-      />
-      <TextLink
-        testID="reset-counter-link"
-        title="Reset counter"
-        onPress={() => {
-          protectionActions.resetCounter();
-          refresh();
-        }}
-      />
-      <TextLink
-        testID="details-link"
-        title={showDetails ? 'Hide details' : 'Details'}
-        onPress={() => setShowDetails(value => !value)}
-      />
-      {showDetails ? (
-        <Text style={styles.details} testID="protection-details">
-          {status.debugInfo || 'Nothing seen in YouTube yet.'}
+      {limit > 0 ? (
+        <Text style={styles.note} testID="daily-limit-note">
+          {left > 0
+            ? `Daily limit: ${limit} Shorts. ${left} left today.`
+            : `Daily limit of ${limit} Shorts reached. You can watch more tomorrow.`}
+        </Text>
+      ) : null}
+      {status.demoMode ? (
+        <Text style={styles.note} testID="demo-mode-note">
+          Demo mode is on: every Short is covered.
         </Text>
       ) : null}
     </View>
@@ -227,12 +239,47 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   step: {
-    ...typography.body,
-    fontSize: 15,
-    marginTop: spacing.xs,
+    flexDirection: 'row',
+    marginTop: spacing.md,
+  },
+  badge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.sm + 4,
+  },
+  badgeDone: {
+    backgroundColor: colors.success,
+    borderColor: colors.success,
+  },
+  badgeText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  badgeTextDone: {
+    color: colors.white,
+  },
+  stepBody: {
+    flex: 1,
+  },
+  stepTitle: {
+    ...typography.label,
+    marginTop: 3,
+  },
+  stepTitleDone: {
+    color: colors.textSecondary,
+  },
+  caption: {
+    ...typography.caption,
+    marginTop: 2,
   },
   button: {
-    marginTop: spacing.md,
+    marginTop: spacing.sm + 4,
   },
   help: {
     marginTop: spacing.sm,
@@ -245,8 +292,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     marginBottom: spacing.xs,
   },
-  stat: {
+  stats: {
+    flexDirection: 'row',
+    gap: spacing.sm,
     marginTop: spacing.md,
+  },
+  stat: {
+    flex: 1,
     padding: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.primaryLight,
@@ -260,25 +312,14 @@ const styles = StyleSheet.create({
     ...typography.caption,
     marginTop: 2,
   },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  note: {
+    ...typography.caption,
+    color: colors.textPrimary,
     marginTop: spacing.md,
   },
-  switchText: {
-    flex: 1,
-    marginRight: spacing.md,
-  },
-  label: {
-    ...typography.label,
-  },
-  caption: {
+  debug: {
     ...typography.caption,
-    marginTop: 2,
-  },
-  details: {
-    ...typography.caption,
-    marginTop: spacing.xs,
+    marginTop: spacing.md,
     padding: spacing.sm,
     borderRadius: radius.md,
     backgroundColor: colors.surface,

@@ -13,7 +13,12 @@ jest.mock(
  * listeners like the real SDK. Tests can control it through __mock.
  */
 jest.mock('@react-native-firebase/auth', () => {
-  const mockState = { user: null, listeners: new Set(), nextError: null };
+  const mockState = {
+    user: null,
+    listeners: new Set(),
+    nextError: null,
+    password: 'correct-password',
+  };
   const mockAuth = {
     get currentUser() {
       return mockState.user;
@@ -27,11 +32,12 @@ jest.mock('@react-native-firebase/auth', () => {
       throw error;
     }
   };
-  const makeUser = (email, displayName = null) => ({
+  const makeUser = (email, displayName = null, providerId = 'password') => ({
     uid: `uid-${email}`,
     email,
     displayName,
     isAnonymous: false,
+    providerData: [{ providerId }],
   });
 
   return {
@@ -61,7 +67,11 @@ jest.mock('@react-native-firebase/auth', () => {
     }),
     signInWithCredential: jest.fn(async () => {
       failIfQueued();
-      mockState.user = makeUser('google.user@gmail.com', 'Google User');
+      mockState.user = makeUser(
+        'google.user@gmail.com',
+        'Google User',
+        'google.com',
+      );
       notify();
       return { user: mockState.user };
     }),
@@ -80,8 +90,32 @@ jest.mock('@react-native-firebase/auth', () => {
       mockState.user = null;
       notify();
     }),
+    reauthenticateWithCredential: jest.fn(async (_user, credential) => {
+      failIfQueued();
+      if (
+        credential.providerId === 'password' &&
+        credential.password !== mockState.password
+      ) {
+        throw Object.assign(new Error('auth/invalid-credential'), {
+          code: 'auth/invalid-credential',
+        });
+      }
+      return { user: mockState.user };
+    }),
+    deleteUser: jest.fn(async () => {
+      failIfQueued();
+      mockState.user = null;
+      notify();
+    }),
     GoogleAuthProvider: {
       credential: jest.fn(idToken => ({ providerId: 'google.com', idToken })),
+    },
+    EmailAuthProvider: {
+      credential: jest.fn((email, password) => ({
+        providerId: 'password',
+        email,
+        password,
+      })),
     },
     __mock: {
       reset() {
@@ -89,10 +123,14 @@ jest.mock('@react-native-firebase/auth', () => {
         mockState.listeners.clear();
         mockState.nextError = null;
       },
-      setUser(email, displayName) {
-        mockState.user = email ? makeUser(email, displayName) : null;
+      setUser(email, displayName, providerId) {
+        mockState.user = email
+          ? makeUser(email, displayName, providerId)
+          : null;
         notify();
       },
+      /** The password that reauthentication accepts. */
+      password: () => mockState.password,
       failNextCall(code) {
         mockState.nextError = Object.assign(new Error(code), { code });
       },
@@ -149,7 +187,7 @@ jest.mock('react-native-keyboard-controller', () =>
 
 /**
  * Fake Firestore kept in memory. Supports the calls the app makes:
- * doc, collection, query/orderBy, getDoc, setDoc, updateDoc, deleteDoc,
+ * doc, collection, query/orderBy, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
  * writeBatch (set/update/delete) and onSnapshot.
  * Tests use __mock to seed data, read it back, or make the next write fail.
  */
@@ -278,6 +316,7 @@ jest.mock('@react-native-firebase/firestore', () => {
       sort,
     })),
     getDoc: jest.fn(async ref => docSnapshot(ref.path)),
+    getDocs: jest.fn(async target => querySnapshot(target.path, target.sort)),
     setDoc: jest.fn(async (ref, data, options = {}) =>
       commitWrites([{ type: 'set', ref, data, merge: !!options.merge }]),
     ),
@@ -383,8 +422,11 @@ jest.mock('react-native-vision-camera-barcode-scanner', () => {
 jest.mock('./src/native/NativeProtection', () => {
   const initial = {
     accessibilityEnabled: false,
-    testMode: false,
-    shortsDetected: 0,
+    uninstallProtectionEnabled: false,
+    demoMode: false,
+    dailyLimit: 0,
+    seenToday: 0,
+    hiddenToday: 0,
     lastShortAtMs: 0,
     debugInfo: '',
   };
@@ -395,14 +437,9 @@ jest.mock('./src/native/NativeProtection', () => {
       getStatus: jest.fn(async () => ({ ...mockStatus })),
       openAccessibilitySettings: jest.fn(),
       openAppSettings: jest.fn(),
-      setTestMode: jest.fn(enabled => {
-        mockStatus.testMode = enabled;
-      }),
-      showTestOverlay: jest.fn(),
-      resetCounter: jest.fn(() => {
-        mockStatus.shortsDetected = 0;
-        mockStatus.lastShortAtMs = 0;
-      }),
+      enableUninstallProtection: jest.fn(),
+      setLink: jest.fn(),
+      sendHeartbeat: jest.fn(),
     },
     __mock: {
       set(partial) {

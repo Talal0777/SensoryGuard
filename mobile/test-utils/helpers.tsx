@@ -8,8 +8,14 @@ import type { UserRole } from '../src/shared/types/role';
 
 type AuthMock = {
   reset: () => void;
-  setUser: (email: string | null, displayName?: string | null) => void;
+  setUser: (
+    email: string | null,
+    displayName?: string | null,
+    providerId?: 'password' | 'google.com',
+  ) => void;
   failNextCall: (code: string) => void;
+  /** The password the fake accepts when confirming identity. */
+  password: () => string;
 };
 
 /** Controls for the fake Firebase Auth defined in jest.setup.js. */

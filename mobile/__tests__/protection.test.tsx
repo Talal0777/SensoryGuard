@@ -1,6 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { STATUS_POLL_MS } from '../src/protection/useProtectionStatus';
-import { TEST_OVERLAY_DELAY_MS } from '../src/protection/protectionActions';
 import {
   firestoreMock,
   nativeProtection,
@@ -43,14 +42,17 @@ async function renderLinkedChild() {
   await screen.findByTestId('child-linked');
 }
 
-describe('protection setup (accessibility off)', () => {
+describe('setup: protection off', () => {
   beforeEach(async () => {
     await renderLinkedChild();
   });
 
-  test('asks to turn on Accessibility', async () => {
+  test('shows the two setup steps, none done yet', async () => {
     expect(await screen.findByTestId('protection-setup')).toBeOnTheScreen();
-    expect(screen.getByText('Off')).toBeOnTheScreen();
+    expect(screen.getByText('0 of 2 done')).toBeOnTheScreen();
+    expect(screen.getByTestId('step-protection')).toBeOnTheScreen();
+    expect(screen.getByTestId('step-uninstall')).toBeOnTheScreen();
+    expect(screen.queryByTestId('protection-on')).toBeNull();
   });
 
   test('opens Android Accessibility settings', async () => {
@@ -60,6 +62,11 @@ describe('protection setup (accessibility off)', () => {
     expect(nativeProtection.openAccessibilitySettings).toHaveBeenCalledTimes(1);
   });
 
+  test('uninstall protection waits until protection is on', async () => {
+    await fireEvent.press(await screen.findByTestId('enable-uninstall-button'));
+    expect(nativeProtection.enableUninstallProtection).not.toHaveBeenCalled();
+  });
+
   test('explains restricted settings for apps installed from an APK', async () => {
     await fireEvent.press(await screen.findByTestId('restricted-help-link'));
     expect(screen.getByTestId('restricted-help')).toBeOnTheScreen();
@@ -67,85 +74,74 @@ describe('protection setup (accessibility off)', () => {
     expect(nativeProtection.openAppSettings).toHaveBeenCalledTimes(1);
   });
 
-  test('switches to "On" once Accessibility is turned on', async () => {
+  test('moves to step 2 once Accessibility is turned on', async () => {
     await screen.findByTestId('protection-setup');
     protectionMock.set({ accessibilityEnabled: true });
     await act(async () => {
       jest.advanceTimersByTime(STATUS_POLL_MS);
     });
+    expect(screen.getByText('1 of 2 done')).toBeOnTheScreen();
+    expect(screen.getByTestId('step-protection-done')).toBeOnTheScreen();
     expect(screen.getByTestId('protection-on')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByTestId('enable-uninstall-button'));
+    expect(nativeProtection.enableUninstallProtection).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('protection on', () => {
+describe('protection fully set up', () => {
   beforeEach(async () => {
-    protectionMock.set({ accessibilityEnabled: true });
+    protectionMock.set({
+      accessibilityEnabled: true,
+      uninstallProtectionEnabled: true,
+    });
     await renderLinkedChild();
     await screen.findByTestId('protection-on');
   });
 
-  test('shows how many Shorts were detected, updating live', async () => {
-    expect(screen.getByTestId('shorts-detected')).toHaveTextContent('0');
-    protectionMock.set({ shortsDetected: 3, lastShortAtMs: Date.now() });
-    await act(async () => {
-      jest.advanceTimersByTime(STATUS_POLL_MS);
-    });
-    expect(screen.getByTestId('shorts-detected')).toHaveTextContent('3');
-    expect(screen.getByText(/Shorts detected · last at/)).toBeOnTheScreen();
+  test('hides the setup steps', () => {
+    expect(screen.queryByTestId('protection-setup')).toBeNull();
   });
 
-  test('turns test mode on', async () => {
-    await fireEvent(
-      screen.getByTestId('test-mode-switch'),
-      'valueChange',
-      true,
-    );
-    expect(nativeProtection.setTestMode).toHaveBeenCalledWith(true);
+  test("shows today's Shorts, updating live", async () => {
+    expect(screen.getByTestId('seen-today')).toHaveTextContent('0');
+    protectionMock.set({ seenToday: 12, hiddenToday: 3 });
     await act(async () => {
       jest.advanceTimersByTime(STATUS_POLL_MS);
     });
-    expect(screen.getByTestId('test-mode-switch')).toHaveProp('value', true);
+    expect(screen.getByTestId('seen-today')).toHaveTextContent('12');
+    expect(screen.getByTestId('hidden-today')).toHaveTextContent('3');
   });
 
-  test('queues the test cover once, even if tapped twice', async () => {
-    await fireEvent.press(screen.getByTestId('test-overlay-button'));
-    await fireEvent.press(screen.getByTestId('test-overlay-button'));
-    expect(nativeProtection.showTestOverlay).toHaveBeenCalledTimes(1);
-    expect(nativeProtection.showTestOverlay).toHaveBeenCalledWith(
-      TEST_OVERLAY_DELAY_MS,
-    );
-    expect(screen.getByText('Open YouTube Shorts now…')).toBeOnTheScreen();
-
+  test("shows the parent's daily limit and what is left", async () => {
+    protectionMock.set({ dailyLimit: 30, seenToday: 12 });
     await act(async () => {
-      jest.advanceTimersByTime(TEST_OVERLAY_DELAY_MS);
+      jest.advanceTimersByTime(STATUS_POLL_MS);
     });
-    expect(screen.getByText(/Show test cover in 5 seconds/)).toBeOnTheScreen();
+    expect(screen.getByTestId('daily-limit-note')).toHaveTextContent(
+      'Daily limit: 30 Shorts. 18 left today.',
+    );
+
+    protectionMock.set({ seenToday: 31 });
+    await act(async () => {
+      jest.advanceTimersByTime(STATUS_POLL_MS);
+    });
+    expect(screen.getByTestId('daily-limit-note')).toHaveTextContent(
+      /Daily limit of 30 Shorts reached/,
+    );
   });
 
-  test('resets the counter', async () => {
-    protectionMock.set({ shortsDetected: 7 });
+  test('says when the parent turned on demo mode', async () => {
+    expect(screen.queryByTestId('demo-mode-note')).toBeNull();
+    protectionMock.set({ demoMode: true });
     await act(async () => {
       jest.advanceTimersByTime(STATUS_POLL_MS);
     });
-    await fireEvent.press(screen.getByTestId('reset-counter-link'));
-    expect(nativeProtection.resetCounter).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      jest.advanceTimersByTime(STATUS_POLL_MS);
-    });
-    expect(screen.getByTestId('shorts-detected')).toHaveTextContent('0');
+    expect(screen.getByTestId('demo-mode-note')).toBeOnTheScreen();
   });
 
-  test('shows what the service last saw, for troubleshooting', async () => {
-    await fireEvent.press(screen.getByTestId('details-link'));
-    expect(screen.getByTestId('protection-details')).toHaveTextContent(
-      'Nothing seen in YouTube yet.',
-    );
-    protectionMock.set({ debugInfo: 'Last scroll: reel_pager (counted: yes)' });
-    await act(async () => {
-      jest.advanceTimersByTime(STATUS_POLL_MS);
-    });
-    expect(screen.getByTestId('protection-details')).toHaveTextContent(
-      'Last scroll: reel_pager (counted: yes)',
-    );
+  test('has no controls the child could change', () => {
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByText(/test/i)).toBeNull();
   });
 });

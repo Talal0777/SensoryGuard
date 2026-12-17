@@ -33,19 +33,24 @@ export function getPresence(child: ChildRecord, nowMs: number): Presence {
     : { kind: 'offline', lastSeenMs: lastActive };
 }
 
-/** "Last seen just now / 5 min ago / 3 h ago / 2 days ago". */
-export function formatLastSeen(lastSeenMs: number, nowMs: number): string {
-  const minutes = Math.floor(Math.max(0, nowMs - lastSeenMs) / 60000);
+/** "just now / 5 min ago / 3 h ago / 2 days ago". */
+export function formatAgo(pastMs: number, nowMs: number): string {
+  const minutes = Math.floor(Math.max(0, nowMs - pastMs) / 60000);
   if (minutes < 1) {
-    return 'Last seen just now';
+    return 'just now';
   }
   if (minutes < 60) {
-    return `Last seen ${minutes} min ago`;
+    return `${minutes} min ago`;
   }
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
-    return `Last seen ${hours} h ago`;
+    return `${hours} h ago`;
   }
   const days = Math.floor(hours / 24);
-  return `Last seen ${days} ${days === 1 ? 'day' : 'days'} ago`;
+  return `${days} ${days === 1 ? 'day' : 'days'} ago`;
+}
+
+/** "Last seen just now / 5 min ago / 3 h ago / 2 days ago". */
+export function formatLastSeen(lastSeenMs: number, nowMs: number): string {
+  return `Last seen ${formatAgo(lastSeenMs, nowMs)}`;
 }

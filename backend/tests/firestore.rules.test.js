@@ -14,6 +14,7 @@ const {
 } = require('@firebase/rules-unit-testing');
 const {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -307,10 +308,19 @@ function unlinkBatch(db) {
     deviceModel: null,
     pairedAt: null,
     lastSeenAt: null,
+    protectionOn: null,
+    protectionChangedAt: null,
+    uninstallProtectionOn: null,
   });
   batch.delete(doc(db, 'devices', DEVICE));
   return batch;
 }
+
+const dayDoc = (db, day = '2026-12-17') =>
+  doc(db, 'families', PARENT, 'children', CHILD, 'days', day);
+
+/** What the phone writes when it sees a Short (counts go up by one). */
+const countWrite = (seen, hidden) => ({ seen, hidden, updatedAt: serverTimestamp() });
 
 describe('child phone: heartbeat', () => {
   test('the linked phone can record when it was last seen', async () => {
@@ -327,6 +337,32 @@ describe('child phone: heartbeat', () => {
     await assertFails(
       updateDoc(doc(deviceDb(OTHER_DEVICE), 'families', PARENT, 'children', CHILD), {
         lastSeenAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  test('the phone can report that protection was switched off', async () => {
+    await seedConnectedChild();
+    await assertSucceeds(
+      updateDoc(doc(deviceDb(), 'families', PARENT, 'children', CHILD), {
+        lastSeenAt: serverTimestamp(),
+        protectionOn: false,
+        protectionChangedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  test('protection must be true or false, with the server time', async () => {
+    await seedConnectedChild();
+    const ref = doc(deviceDb(), 'families', PARENT, 'children', CHILD);
+    await assertFails(
+      updateDoc(ref, { lastSeenAt: serverTimestamp(), protectionOn: 'off' }),
+    );
+    await assertFails(
+      updateDoc(ref, {
+        lastSeenAt: serverTimestamp(),
+        protectionOn: false,
+        protectionChangedAt: inMinutes(-60),
       }),
     );
   });
@@ -390,5 +426,99 @@ describe('parent: unlinking and removing', () => {
     batch.delete(doc(db, 'families', PARENT, 'children', CHILD));
     batch.delete(doc(db, 'devices', DEVICE));
     await assertSucceeds(batch.commit());
+  });
+});
+
+describe('daily Shorts counts', () => {
+  test('the linked phone can create and increase the counts', async () => {
+    await seedConnectedChild();
+    await assertSucceeds(setDoc(dayDoc(deviceDb()), countWrite(1, 0)));
+    await assertSucceeds(setDoc(dayDoc(deviceDb()), countWrite(5, 2)));
+  });
+
+  test('the parent can read them, another parent cannot', async () => {
+    await seedConnectedChild();
+    await setDoc(dayDoc(deviceDb()), countWrite(3, 1));
+    await assertSucceeds(getDoc(dayDoc(parentDb())));
+    await assertFails(getDoc(dayDoc(parentDb(OTHER_PARENT))));
+  });
+
+  test('counts cannot go down', async () => {
+    await seedConnectedChild();
+    await setDoc(dayDoc(deviceDb()), countWrite(5, 2));
+    await assertFails(setDoc(dayDoc(deviceDb()), countWrite(4, 2)));
+    await assertFails(setDoc(dayDoc(deviceDb()), countWrite(5, 1)));
+  });
+
+  test('another phone or an unlinked phone cannot write counts', async () => {
+    await seedConnectedChild();
+    await assertFails(setDoc(dayDoc(deviceDb(OTHER_DEVICE)), countWrite(1, 0)));
+    await unlinkBatch(parentDb()).commit();
+    await assertFails(setDoc(dayDoc(deviceDb()), countWrite(1, 0)));
+  });
+
+  test('only counts with a real date are accepted', async () => {
+    await seedConnectedChild();
+    await assertFails(setDoc(dayDoc(deviceDb(), 'today'), countWrite(1, 0)));
+    await assertFails(
+      setDoc(dayDoc(deviceDb()), { ...countWrite(1, 0), note: 'extra field' }),
+    );
+    await assertFails(setDoc(dayDoc(deviceDb()), countWrite(-1, 0)));
+  });
+
+  test('the parent can delete them when removing a child', async () => {
+    await seedConnectedChild();
+    await setDoc(dayDoc(deviceDb()), countWrite(3, 1));
+    await assertSucceeds(deleteDoc(dayDoc(parentDb())));
+  });
+});
+
+describe("parent controls and the phone's view of them", () => {
+  const childRef = db => doc(db, 'families', PARENT, 'children', CHILD);
+
+  test('the parent can rename a child and set demo mode and a daily limit', async () => {
+    await seedConnectedChild();
+    await assertSucceeds(updateDoc(childRef(parentDb()), { name: 'Ali Khan' }));
+    await assertSucceeds(
+      updateDoc(childRef(parentDb()), { demoMode: true, dailyLimit: 30 }),
+    );
+    await assertSucceeds(updateDoc(childRef(parentDb()), { dailyLimit: 0 }));
+  });
+
+  test('controls must have valid values', async () => {
+    await seedConnectedChild();
+    await assertFails(updateDoc(childRef(parentDb()), { demoMode: 'yes' }));
+    await assertFails(updateDoc(childRef(parentDb()), { dailyLimit: -1 }));
+    await assertFails(updateDoc(childRef(parentDb()), { dailyLimit: 5000 }));
+    await assertFails(updateDoc(childRef(parentDb()), { dailyLimit: 2.5 }));
+    await assertFails(updateDoc(childRef(parentDb()), { name: '' }));
+  });
+
+  test('the phone cannot change the controls itself', async () => {
+    await seedConnectedChild();
+    await assertFails(updateDoc(childRef(deviceDb()), { demoMode: false }));
+    await assertFails(updateDoc(childRef(deviceDb()), { dailyLimit: 0 }));
+  });
+
+  test('the linked phone can read its own child profile, others cannot', async () => {
+    await seedConnectedChild();
+    await assertSucceeds(getDoc(childRef(deviceDb())));
+    await assertFails(getDoc(childRef(deviceDb(OTHER_DEVICE))));
+  });
+
+  test('the phone reports uninstall protection with the heartbeat', async () => {
+    await seedConnectedChild();
+    await assertSucceeds(
+      updateDoc(childRef(deviceDb()), {
+        lastSeenAt: serverTimestamp(),
+        uninstallProtectionOn: true,
+      }),
+    );
+    await assertFails(
+      updateDoc(childRef(deviceDb()), {
+        lastSeenAt: serverTimestamp(),
+        uninstallProtectionOn: 'on',
+      }),
+    );
   });
 });

@@ -2,6 +2,7 @@ package com.sensoryguard.protection
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Handler
@@ -12,8 +13,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 /**
  * Watches the YouTube app and notices when the Shorts player is open and when
- * a new Short starts. In test mode it covers every new Short with the black
- * overlay; later the AI decision will choose which Shorts to cover.
+ * a new Short starts. It covers a Short with the black overlay when the
+ * parent's controls say so (demo mode, or the daily limit is used up), and
+ * reports to the parent (see [CloudReporter]).
  *
  * Shorts are recognised by YouTube's view ids ("reel_…"). YouTube can rename
  * these in an update, so the ids are kept in one list below.
@@ -27,15 +29,32 @@ class ShortsAccessibilityService : AccessibilityService() {
   private var lastShortAt = 0L
   private var lastTreeCheckAt = 0L
 
+  /** Tells the parent every few minutes that protection is running. */
+  private val heartbeatLoop =
+      object : Runnable {
+        override fun run() {
+          CloudReporter.heartbeat(this@ShortsAccessibilityService)
+          handler.postDelayed(this, CloudReporter.HEARTBEAT_INTERVAL_MS)
+        }
+      }
+
   override fun onServiceConnected() {
     super.onServiceConnected()
     overlay = OverlayController(this)
-    instance = this
+    handler.removeCallbacks(heartbeatLoop)
+    heartbeatLoop.run()
+  }
+
+  /** Called when protection is switched off in Accessibility settings. */
+  override fun onUnbind(intent: Intent?): Boolean {
+    handler.removeCallbacks(heartbeatLoop)
+    // The settings change may take a moment to be visible: report after it.
+    CloudReporter.heartbeatAfter(this, UNBIND_REPORT_DELAY_MS)
+    return super.onUnbind(intent)
   }
 
   override fun onDestroy() {
     if (::overlay.isInitialized) overlay.hide()
-    if (instance === this) instance = null
     handler.removeCallbacksAndMessages(null)
     super.onDestroy()
   }
@@ -44,6 +63,8 @@ class ShortsAccessibilityService : AccessibilityService() {
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
     if (event == null) return
+    // Timers can be delayed while the phone sleeps; using it catches up.
+    CloudReporter.heartbeatIfDue(this)
     val pkg = event.packageName?.toString() ?: return
 
     if (pkg != YOUTUBE_PACKAGE) {
@@ -107,6 +128,8 @@ class ShortsAccessibilityService : AccessibilityService() {
     if (visible && !inShorts) {
       inShorts = true
       ProtectionStore.setDebugInfo(this, "Shorts player opened")
+      // Pick up changes the parent made recently.
+      CloudReporter.refreshSettingsIfStale(this)
       onNewShort() // opening Shorts starts the first Short
     } else if (!visible && inShorts) {
       ProtectionStore.setDebugInfo(this, "Shorts player closed")
@@ -126,24 +149,52 @@ class ShortsAccessibilityService : AccessibilityService() {
     if (overlay.isShowing) return
     lastShortAt = now
 
-    ProtectionStore.recordShort(this)
-    if (ProtectionStore.isTestMode(this)) {
-      overlay.show("Test mode is on: SensoryGuard covers every Short.")
-    }
+    val day = CloudReporter.today()
+    val seenToday = ProtectionStore.recordShort(this, day)
+    val limit = ProtectionStore.dailyLimit(this)
+    val cover =
+        when {
+          limit in 1 until seenToday -> limitReachedCover(limit)
+          ProtectionStore.isDemoMode(this) -> hiddenShortCover()
+          else -> null
+        }
+    if (cover != null) overlay.show(cover)
+    val hidden = cover != null && overlay.isShowing
+    if (hidden) ProtectionStore.recordHidden(this, day)
+    CloudReporter.recordShort(this, hidden)
   }
+
+  private fun hiddenShortCover() =
+      OverlayController.Content(
+          title = "This Short was hidden",
+          message = "SensoryGuard covered this Short to keep you safe.",
+          buttonText = "Next Short",
+          onButton = ::skipToNextShort,
+      )
+
+  private fun limitReachedCover(limit: Int) =
+      OverlayController.Content(
+          title = "Daily limit reached",
+          message =
+              "You have watched $limit ${if (limit == 1) "Short" else "Shorts"} today, " +
+                  "the limit your parent set. You can watch more tomorrow.",
+          buttonText = "Close YouTube",
+          onButton = ::closeShorts,
+      )
 
   private fun leaveShorts() {
     inShorts = false
     overlay.hide()
   }
 
-  /** Shows the cover now (used by the "test cover" button in the app). */
-  fun showTestOverlay() {
-    overlay.show("This is a test cover from the SensoryGuard app.")
+  /** Removes the cover and goes to the home screen. */
+  private fun closeShorts() {
+    leaveShorts()
+    performGlobalAction(GLOBAL_ACTION_HOME)
   }
 
   /** Removes the cover and swipes up to the next Short. */
-  fun skipToNextShort() {
+  private fun skipToNextShort() {
     overlay.hide()
     lastShortAt = SystemClock.elapsedRealtime() - NEW_SHORT_DEBOUNCE_MS
     if (!inShorts) return
@@ -181,13 +232,9 @@ class ShortsAccessibilityService : AccessibilityService() {
 
     private const val TREE_CHECK_INTERVAL_MS = 500L
     private const val NEW_SHORT_DEBOUNCE_MS = 800L
+    private const val UNBIND_REPORT_DELAY_MS = 1_500L
 
     /** A scrolled view at least this tall (share of the screen) is the Shorts pager. */
     private const val FULL_SCREEN_RATIO = 0.6f
-
-    /** The running service, if Accessibility is switched on. */
-    @Volatile
-    var instance: ShortsAccessibilityService? = null
-      private set
   }
 }

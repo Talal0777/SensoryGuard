@@ -58,7 +58,7 @@ export function LoginScreen({ navigation }: RootScreenProps<'Login'>) {
     <AuthLayout
       testID="login-screen"
       title="Welcome back"
-      subtitle="Log in to see what SensoryGuard blocked on your child's phone."
+      subtitle="Log in to see your children's activity and manage their protection."
       footer={
         <>
           <View style={styles.row}>
