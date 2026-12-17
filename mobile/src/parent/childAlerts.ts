@@ -5,7 +5,11 @@ import type { ChildRecord } from '../pairing/types';
 export const NO_CONTACT_WARNING_MS = 24 * 60 * 60 * 1000;
 
 export type ChildAlert = {
-  key: 'protection-off' | 'no-contact' | 'uninstall-protection-off';
+  key:
+    | 'protection-off'
+    | 'no-contact'
+    | 'uninstall-protection-off'
+    | 'usage-access-off';
   tone: 'danger' | 'warning';
   title: string;
   text: string;
@@ -16,6 +20,7 @@ export type ChildAlert = {
  *   - protection (Accessibility) was switched off
  *   - the phone has not been in touch for a day (app removed, phone off)
  *   - uninstall protection is off
+ *   - screen time cannot be measured (usage access is off)
  */
 export function getChildAlerts(
   child: ChildRecord,
@@ -63,6 +68,15 @@ export function getChildAlerts(
       tone: 'warning',
       title: 'Uninstall protection is off',
       text: `SensoryGuard could be removed from ${child.name}'s phone without you knowing. Turn it on in the SensoryGuard app on that phone.`,
+    });
+  }
+
+  if (child.usageAccessOn === false) {
+    alerts.push({
+      key: 'usage-access-off',
+      tone: 'warning',
+      title: 'Screen time is not being measured',
+      text: `Usage access is off on ${child.name}'s phone, so screen time and its limit do not work. Turn it on in the SensoryGuard app on that phone.`,
     });
   }
 
