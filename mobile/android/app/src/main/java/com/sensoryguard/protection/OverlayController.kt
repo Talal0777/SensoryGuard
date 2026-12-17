@@ -1,5 +1,6 @@
 package com.sensoryguard.protection
 
+import android.accessibilityservice.AccessibilityService
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -12,12 +13,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * The black cover drawn over a harmful Short. It is an accessibility overlay,
- * so it needs no "draw over other apps" permission, and it blocks touches to
- * the video underneath until the child moves on.
+ * The black cover drawn over a Short. It is an accessibility overlay, so it
+ * needs no "draw over other apps" permission, and it blocks touches to the
+ * video underneath until the child moves on.
  */
 class OverlayController(
-    private val service: ShortsAccessibilityService,
+    private val service: AccessibilityService,
 ) {
   private val windowManager = service.getSystemService(WindowManager::class.java)
   private var view: View? = null
@@ -25,9 +26,17 @@ class OverlayController(
   val isShowing: Boolean
     get() = view != null
 
-  fun show(reason: String) {
+  /** What the cover says, and what its button does. */
+  data class Content(
+      val title: String,
+      val message: String,
+      val buttonText: String,
+      val onButton: () -> Unit,
+  )
+
+  fun show(content: Content) {
     if (view != null) return
-    val root = buildView(reason)
+    val root = buildView(content)
     val params =
         WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -64,7 +73,7 @@ class OverlayController(
           )
           .toInt()
 
-  private fun buildView(reason: String): View {
+  private fun buildView(content: Content): View {
     val context = service
     val layout =
         LinearLayout(context).apply {
@@ -77,14 +86,14 @@ class OverlayController(
 
     val title =
         TextView(context).apply {
-          text = "This Short was hidden"
+          text = content.title
           setTextColor(Color.WHITE)
           setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
           gravity = Gravity.CENTER
         }
     val body =
         TextView(context).apply {
-          text = reason
+          text = content.message
           setTextColor(Color.parseColor("#CBD5E1"))
           setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
           gravity = Gravity.CENTER
@@ -92,7 +101,7 @@ class OverlayController(
         }
     val next =
         Button(context).apply {
-          text = "Swipe up for the next Short"
+          text = content.buttonText
           isAllCaps = false
           setTextColor(Color.WHITE)
           setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
@@ -102,7 +111,7 @@ class OverlayController(
                 setColor(Color.parseColor("#2563EB"))
               }
           setPadding(dp(24), dp(14), dp(24), dp(14))
-          setOnClickListener { service.skipToNextShort() }
+          setOnClickListener { content.onButton() }
         }
     val brand =
         TextView(context).apply {
