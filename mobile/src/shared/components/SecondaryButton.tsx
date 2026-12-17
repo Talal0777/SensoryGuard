@@ -7,18 +7,45 @@ type Props = {
   onPress: () => void;
   style?: ViewStyle;
   testID?: string;
+  /** "danger" for actions that remove or unlink something. */
+  tone?: 'primary' | 'danger';
+  disabled?: boolean;
 };
 
-/** White button with a blue outline, for less important actions. */
-export function SecondaryButton({ title, onPress, style, testID }: Props) {
+/** White outlined button, for less important or destructive actions. */
+export function SecondaryButton({
+  title,
+  onPress,
+  style,
+  testID,
+  tone = 'primary',
+  disabled = false,
+}: Props) {
+  const danger = tone === 'danger';
   return (
     <Pressable
       testID={testID}
-      onPress={onPress}
+      onPress={disabled ? undefined : onPress}
+      disabled={disabled}
       accessibilityRole="button"
-      style={({ pressed }) => [styles.button, pressed && styles.pressed, style]}
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => [
+        styles.button,
+        danger && styles.danger,
+        pressed && (danger ? styles.dangerPressed : styles.pressed),
+        disabled && styles.disabled,
+        style,
+      ]}
     >
-      <Text style={styles.label}>{title}</Text>
+      <Text
+        style={[
+          styles.label,
+          danger && styles.dangerLabel,
+          disabled && styles.disabledLabel,
+        ]}
+      >
+        {title}
+      </Text>
     </Pressable>
   );
 }
@@ -37,8 +64,23 @@ const styles = StyleSheet.create({
   pressed: {
     backgroundColor: colors.primaryLight,
   },
+  danger: {
+    borderColor: colors.dangerBorder,
+  },
+  dangerPressed: {
+    backgroundColor: colors.dangerLight,
+  },
+  disabled: {
+    borderColor: colors.disabled,
+  },
   label: {
     ...typography.button,
     color: colors.primary,
+  },
+  dangerLabel: {
+    color: colors.danger,
+  },
+  disabledLabel: {
+    color: colors.textMuted,
   },
 });
