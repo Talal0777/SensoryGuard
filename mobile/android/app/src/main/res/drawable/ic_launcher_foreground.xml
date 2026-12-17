@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SensoryGuard app icon: white shield with a blue check (adaptive icon foreground). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="32"
+        android:pivotY="32"
+        android:scaleX="0.9"
+        android:scaleY="0.9"
+        android:translateX="22"
+        android:translateY="22">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M32 4 L54 12 V30 C54 45 44 56 32 60 C20 56 10 45 10 30 V12 Z" />
+        <path
+            android:strokeColor="#2563EB"
+            android:strokeWidth="5.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M22 32 L29 39 L43 25" />
+    </group>
+</vector>
