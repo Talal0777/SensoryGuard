@@ -20,10 +20,10 @@ import org.json.JSONObject
 
 /**
  * Keeps the parent's phone up to date while the app itself is closed:
- *   - heartbeat ("last seen"), whether protection is switched on and
- *     whether uninstall protection is switched on
- *   - daily counts of Shorts seen and hidden
- * and reads the parent's controls (demo mode, daily limit) for this phone.
+ *   - heartbeat ("last seen") and whether protection, uninstall protection
+ *     and usage access are switched on
+ *   - daily counts of Shorts seen and hidden, and daily screen time
+ * and reads the parent's controls (demo mode, daily limits) for this phone.
  *
  * It uses Firestore's REST API with the phone's own Firebase sign-in, so the
  * same security rules apply as for the app. (The Firestore Android SDK is not
@@ -42,6 +42,8 @@ object CloudReporter {
   private const val TIMEOUT_MS = 15_000
   private const val HTTP_FORBIDDEN = 403
   private const val HTTP_NOT_FOUND = 404
+  private const val MAX_TOP_APPS = 8
+  private const val DAY_MS = 24 * 60 * 60 * 1000L
 
   private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
@@ -90,7 +92,10 @@ object CloudReporter {
   }
 
   /** Today's date on this phone, e.g. "2026-12-17" (same format as the app). */
-  fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+  fun today(): String = dayOf(System.currentTimeMillis())
+
+  /** The date of [timeMs] on this phone, e.g. "2026-12-17". */
+  fun dayOf(timeMs: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timeMs))
 
   // ------------------------------------------------------------ background
 
@@ -99,6 +104,7 @@ object CloudReporter {
     val name = childName(context, link) ?: return
     val on = ProtectionModule.isAccessibilityEnabled(context)
     val uninstallProtectionOn = UninstallGuard.isActive(context)
+    val usageAccessOn = ScreenTime.hasAccess(context)
     val changed = ProtectionStore.reportedProtection(context) != on
 
     val transforms = JSONArray().put(serverTime("lastSeenAt"))
@@ -107,13 +113,20 @@ object CloudReporter {
         JSONObject()
             .put("protectionOn", JSONObject().put("booleanValue", on))
             .put("uninstallProtectionOn", JSONObject().put("booleanValue", uninstallProtectionOn))
+            .put("usageAccessOn", JSONObject().put("booleanValue", usageAccessOn))
     val write =
         JSONObject()
             .put("update", JSONObject().put("name", name).put("fields", fields))
             .put(
                 "updateMask",
                 JSONObject()
-                    .put("fieldPaths", JSONArray().put("protectionOn").put("uninstallProtectionOn")),
+                    .put(
+                        "fieldPaths",
+                        JSONArray()
+                            .put("protectionOn")
+                            .put("uninstallProtectionOn")
+                            .put("usageAccessOn"),
+                    ),
             )
             .put("updateTransforms", transforms)
             .put("currentDocument", JSONObject().put("exists", true))
@@ -123,6 +136,7 @@ object CloudReporter {
     }
     fetchSettings(context)
     sendPendingCounts(context)
+    sendScreenTime(context)
   }
 
   /** Reads demo mode and the daily limit that the parent set for this phone. */
@@ -134,13 +148,19 @@ object CloudReporter {
             context,
             "GET",
             "https://firestore.googleapis.com/v1/$name" +
-                "?mask.fieldPaths=demoMode&mask.fieldPaths=dailyLimit",
+                "?mask.fieldPaths=demoMode&mask.fieldPaths=dailyLimit" +
+                "&mask.fieldPaths=screenTimeLimit",
             null,
         ) ?: return
     if (reply.code == HTTP_FORBIDDEN || reply.code == HTTP_NOT_FOUND) {
       // The parent unlinked or removed this phone: stop following old controls.
       if (ProtectionStore.link(context) == link) {
-        ProtectionStore.setParentSettings(context, demoMode = false, dailyLimit = 0)
+        ProtectionStore.setParentSettings(
+            context,
+            demoMode = false,
+            dailyLimit = 0,
+            screenTimeLimitMinutes = 0,
+        )
       }
       return
     }
@@ -148,11 +168,11 @@ object CloudReporter {
     try {
       val fields = JSONObject(body).optJSONObject("fields") ?: JSONObject()
       val demoMode = fields.optJSONObject("demoMode")?.optBoolean("booleanValue", false) ?: false
-      val dailyLimit =
-          fields.optJSONObject("dailyLimit")?.optString("integerValue", "0")?.toIntOrNull() ?: 0
+      val dailyLimit = intField(fields, "dailyLimit")
+      val screenTimeLimit = intField(fields, "screenTimeLimit")
       // The link may have changed while the request was running.
       if (ProtectionStore.link(context) == link) {
-        ProtectionStore.setParentSettings(context, demoMode, dailyLimit)
+        ProtectionStore.setParentSettings(context, demoMode, dailyLimit, screenTimeLimit)
       }
     } catch (ignored: JSONException) {
       // Unexpected reply: keep the controls we have.
@@ -180,6 +200,66 @@ object CloudReporter {
       if (!commit(context, write)) return // offline or unlinked: keep the counts and try later
       ProtectionStore.addPending(context, day, -seen, -hidden)
     }
+  }
+
+  private fun intField(fields: JSONObject, name: String): Int =
+      fields.optJSONObject(name)?.optString("integerValue", "0")?.toIntOrNull() ?: 0
+
+  /**
+   * Sends today's screen time and most-used apps. On the first report of a
+   * new day it also sends the final numbers for the day before.
+   */
+  private fun sendScreenTime(context: Context) {
+    val link = ProtectionStore.link(context) ?: return
+    val base = childName(context, link) ?: return
+    val now = System.currentTimeMillis()
+    val today = dayOf(now)
+    val startOfToday = ScreenTime.startOfDay(now)
+
+    val reported = ProtectionStore.screenTimeReportedDay(context)
+    if (reported != null && reported != today) {
+      val yesterdayStart = ScreenTime.startOfDay(startOfToday - 1)
+      ScreenTime.measure(context, yesterdayStart, startOfToday)?.let { day ->
+        commit(context, screenTimeWrite("$base/days/${dayOf(yesterdayStart)}", day))
+      }
+    }
+
+    val day = ScreenTime.measure(context, startOfToday, now) ?: return
+    if (commit(context, screenTimeWrite("$base/days/$today", day))) {
+      ProtectionStore.setScreenTimeReportedDay(context, today)
+    }
+  }
+
+  private fun screenTimeWrite(name: String, day: ScreenTime.Day): JSONObject {
+    val apps = JSONArray()
+    day.apps.take(MAX_TOP_APPS).forEach { app ->
+      apps.put(
+          JSONObject()
+              .put(
+                  "mapValue",
+                  JSONObject()
+                      .put(
+                          "fields",
+                          JSONObject()
+                              .put("name", JSONObject().put("stringValue", app.name))
+                              .put("packageName", JSONObject().put("stringValue", app.packageName))
+                              .put("ms", JSONObject().put("integerValue", app.ms.toString())),
+                      ),
+              ),
+      )
+    }
+    val fields =
+        JSONObject()
+            .put(
+                "screenTimeMs",
+                JSONObject()
+                    .put("integerValue", day.totalMs.coerceIn(0L, DAY_MS).toString()),
+            )
+            .put("topApps", JSONObject().put("arrayValue", JSONObject().put("values", apps)))
+    return JSONObject()
+        .put("update", JSONObject().put("name", name).put("fields", fields))
+        .put("updateMask", JSONObject().put("fieldPaths", JSONArray().put("screenTimeMs").put("topApps")))
+        .put("updateTransforms", JSONArray().put(serverTime("updatedAt")))
   }
 
   /** Full Firestore name of this phone's child document, or null if unknown. */
