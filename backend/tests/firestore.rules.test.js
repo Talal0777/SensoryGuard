@@ -311,6 +311,7 @@ function unlinkBatch(db) {
     protectionOn: null,
     protectionChangedAt: null,
     uninstallProtectionOn: null,
+    usageAccessOn: null,
   });
   batch.delete(doc(db, 'devices', DEVICE));
   return batch;
@@ -518,6 +519,66 @@ describe("parent controls and the phone's view of them", () => {
       updateDoc(childRef(deviceDb()), {
         lastSeenAt: serverTimestamp(),
         uninstallProtectionOn: 'on',
+      }),
+    );
+  });
+});
+
+describe('screen time', () => {
+  const childRef = db => doc(db, 'families', PARENT, 'children', CHILD);
+  const screenTime = (ms, apps = []) => ({
+    screenTimeMs: ms,
+    topApps: apps,
+    updatedAt: serverTimestamp(),
+  });
+  const app = (name, ms) => ({ name, packageName: `com.example.${name}`, ms });
+
+  test('the phone can report screen time before any Shorts were seen', async () => {
+    await seedConnectedChild();
+    await assertSucceeds(
+      setDoc(dayDoc(deviceDb()), screenTime(3600000, [app('YouTube', 1800000)]), {
+        merge: true,
+      }),
+    );
+  });
+
+  test('screen time and Shorts counts live in the same daily report', async () => {
+    await seedConnectedChild();
+    await setDoc(dayDoc(deviceDb()), countWrite(4, 1));
+    await assertSucceeds(
+      setDoc(dayDoc(deviceDb()), screenTime(600000), { merge: true }),
+    );
+    const snapshot = await getDoc(dayDoc(parentDb()));
+    expect(snapshot.data()).toMatchObject({ seen: 4, hidden: 1, screenTimeMs: 600000 });
+  });
+
+  test('screen time must be a realistic number of milliseconds', async () => {
+    await seedConnectedChild();
+    await assertFails(setDoc(dayDoc(deviceDb()), screenTime(-1)));
+    await assertFails(setDoc(dayDoc(deviceDb()), screenTime(90000000)));
+    await assertFails(setDoc(dayDoc(deviceDb()), screenTime('1 hour')));
+  });
+
+  test('at most 10 top apps', async () => {
+    await seedConnectedChild();
+    const apps = Array.from({ length: 11 }, (_, i) => app(`app${i}`, 1000));
+    await assertFails(setDoc(dayDoc(deviceDb()), screenTime(11000, apps)));
+  });
+
+  test('the parent sets a daily screen time limit within a day', async () => {
+    await seedConnectedChild();
+    await assertSucceeds(updateDoc(childRef(parentDb()), { screenTimeLimit: 120 }));
+    await assertSucceeds(updateDoc(childRef(parentDb()), { screenTimeLimit: 0 }));
+    await assertFails(updateDoc(childRef(parentDb()), { screenTimeLimit: 1441 }));
+    await assertFails(updateDoc(childRef(deviceDb()), { screenTimeLimit: 0 }));
+  });
+
+  test('the phone reports whether usage access is on', async () => {
+    await seedConnectedChild();
+    await assertSucceeds(
+      updateDoc(childRef(deviceDb()), {
+        lastSeenAt: serverTimestamp(),
+        usageAccessOn: false,
       }),
     );
   });
