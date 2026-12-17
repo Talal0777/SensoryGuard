@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { useAuth } from '../../auth/AuthProvider';
 import { logOut } from '../../auth/authService';
 import {
@@ -18,12 +19,38 @@ import {
 } from '../../shared/components';
 import { useRole } from '../../shared/state/RoleProvider';
 import { useChildren } from '../../pairing/useChildren';
-import { removeChild, unlinkChild } from '../../pairing/familyRepository';
 import { useNow } from '../../shared/hooks/useNow';
 import type { ChildRecord } from '../../pairing/types';
 import type { RootScreenProps } from '../../navigation/types';
 import { colors, radius, spacing, typography } from '../../theme';
 import { ChildCard } from '../components/ChildCard';
+import { getChildAlerts } from '../childAlerts';
+
+/** Material "settings" icon (Apache License 2.0). */
+const GEAR_PATH =
+  'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z';
+
+/** "All phones are protected" / "1 phone needs your attention". */
+export function summarize(children: ChildRecord[], nowMs: number): string {
+  if (children.length === 0) {
+    return 'Add your child to start protecting their phone on YouTube Shorts.';
+  }
+  const linked = children.filter(child => child.status === 'connected');
+  if (linked.length === 0) {
+    return "Link your child's phone to start protecting it.";
+  }
+  const needAttention = linked.filter(
+    child => getChildAlerts(child, nowMs).length > 0,
+  ).length;
+  if (needAttention > 0) {
+    return needAttention === 1
+      ? '1 phone needs your attention.'
+      : `${needAttention} phones need your attention.`;
+  }
+  return linked.length === 1
+    ? "Your child's phone is protected."
+    : `All ${linked.length} phones are protected.`;
+}
 
 export function ParentHomeScreen({
   navigation,
@@ -31,101 +58,17 @@ export function ParentHomeScreen({
   const { profile } = useAuth();
   const { resetRole } = useRole();
   const { children, loading, error } = useChildren(profile?.uid);
-  const [loggingOut, setLoggingOut] = useState(false);
   // Refresh "Online" / "Last seen" labels every 30 seconds.
   const nowMs = useNow(30 * 1000);
 
   const firstName = profile?.displayName?.trim().split(/\s+/)[0];
 
-  const handleLogOut = async () => {
-    setLoggingOut(true);
-    try {
-      await logOut();
-      // The auth listener switches back to the login screen.
-    } catch {
-      setLoggingOut(false);
-      Alert.alert('Could not log out', 'Please try again.');
-    }
-  };
-
-  const confirmLogOut = () => {
-    Alert.alert('Log out?', 'You can log back in at any time.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Log out', style: 'destructive', onPress: handleLogOut },
-    ]);
-  };
+  const openChild = (child: ChildRecord) =>
+    navigation.navigate('ChildDetail', { childId: child.id });
 
   const handleResetRole = async () => {
     await logOut().catch(() => undefined);
     await resetRole();
-  };
-
-  const showCode = (child: ChildRecord) =>
-    navigation.navigate('AddChild', {
-      childId: child.id,
-      childName: child.name,
-    });
-
-  const runAction = async (action: () => Promise<void>, failTitle: string) => {
-    try {
-      await action();
-      // The children listener updates the list.
-    } catch {
-      Alert.alert(failTitle, 'Check your internet connection and try again.');
-    }
-  };
-
-  const confirmUnlink = (child: ChildRecord) => {
-    Alert.alert(
-      `Unlink ${child.name}'s phone?`,
-      'SensoryGuard will stop protecting that phone. You can link a phone again with a new code.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Unlink',
-          style: 'destructive',
-          onPress: () =>
-            runAction(
-              () => unlinkChild(profile!.uid, child),
-              "Couldn't unlink the phone",
-            ),
-        },
-      ],
-    );
-  };
-
-  const confirmRemove = (child: ChildRecord) => {
-    Alert.alert(
-      `Remove ${child.name}?`,
-      `${child.name} will be removed from your list and their phone will be unlinked.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: () =>
-            runAction(
-              () => removeChild(profile!.uid, child),
-              "Couldn't remove the child",
-            ),
-        },
-      ],
-    );
-  };
-
-  const manageChild = (child: ChildRecord) => {
-    const linked = child.status === 'connected';
-    Alert.alert(child.name, 'What would you like to do?', [
-      ...(linked
-        ? [{ text: 'Unlink phone', onPress: () => confirmUnlink(child) }]
-        : []),
-      {
-        text: 'Remove child',
-        style: 'destructive' as const,
-        onPress: () => confirmRemove(child),
-      },
-      { text: 'Cancel', style: 'cancel' as const },
-    ]);
   };
 
   return (
@@ -135,13 +78,31 @@ export function ParentHomeScreen({
         testID="parent-home"
         showsVerticalScrollIndicator={false}
       >
+        <View style={styles.topBar}>
+          <Logo size={40} />
+          <Pressable
+            testID="settings-button"
+            onPress={() => navigation.navigate('Settings')}
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+            hitSlop={12}
+            style={({ pressed }) => [
+              styles.iconButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Svg width={24} height={24} viewBox="0 0 24 24">
+              <Path d={GEAR_PATH} fill={colors.textSecondary} />
+            </Svg>
+          </Pressable>
+        </View>
+
         <View style={styles.header}>
-          <Logo size={44} />
           <Text style={styles.title}>
             {firstName ? `Hi, ${firstName}` : 'Welcome'}
           </Text>
-          <Text style={styles.subtitle}>
-            Link your child's phone to start protecting it on YouTube Shorts.
+          <Text style={styles.subtitle} testID="home-summary">
+            {loading ? ' ' : summarize(children, nowMs)}
           </Text>
         </View>
 
@@ -159,7 +120,7 @@ export function ParentHomeScreen({
           <View style={styles.empty} testID="children-empty">
             <Text style={styles.emptyTitle}>No children yet</Text>
             <Text style={styles.emptyText}>
-              Tap "Add child" and scan the code with your child's phone.
+              Tap "Add child", then scan the code with your child's phone.
             </Text>
           </View>
         ) : (
@@ -167,9 +128,9 @@ export function ParentHomeScreen({
             <ChildCard
               key={child.id}
               child={child}
+              parentUid={profile?.uid}
               nowMs={nowMs}
-              onShowCode={showCode}
-              onManage={manageChild}
+              onOpen={openChild}
             />
           ))
         )}
@@ -181,23 +142,10 @@ export function ParentHomeScreen({
           style={styles.addButton}
         />
 
-        <View style={styles.spacer} />
-
-        <View style={styles.account} testID="account-card">
-          <Text style={styles.accountLabel}>Signed in as</Text>
-          <Text style={styles.accountEmail}>{profile?.email ?? 'Unknown'}</Text>
-        </View>
-
-        <SecondaryButton
-          testID="logout-button"
-          title={loggingOut ? 'Logging out…' : 'Log out'}
-          onPress={confirmLogOut}
-        />
-
         {__DEV__ ? (
           <SecondaryButton
             testID="reset-role-button"
-            title="Change role (dev only)"
+            title="Change role (development build)"
             onPress={handleResetRole}
             style={styles.devButton}
           />
@@ -213,13 +161,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.lg,
   },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.sm,
+  },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: {
+    backgroundColor: colors.surface,
+  },
   header: {
     marginTop: spacing.md,
     marginBottom: spacing.xl,
   },
   title: {
     ...typography.title,
-    marginTop: spacing.md,
   },
   subtitle: {
     ...typography.body,
@@ -256,26 +219,7 @@ const styles = StyleSheet.create({
   addButton: {
     marginTop: spacing.sm,
   },
-  spacer: {
-    flex: 1,
-    minHeight: spacing.xl,
-  },
-  account: {
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    marginBottom: spacing.md,
-  },
-  accountLabel: {
-    ...typography.caption,
-  },
-  accountEmail: {
-    ...typography.label,
-    marginTop: spacing.xs,
-  },
   devButton: {
-    marginTop: spacing.md,
+    marginTop: spacing.xl,
   },
 });
