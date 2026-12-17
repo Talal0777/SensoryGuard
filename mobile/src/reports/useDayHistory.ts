@@ -68,5 +68,7 @@ export function useDayHistory(
     label: labelFor(day, index === keys.length - 1),
     seen: counts[day]?.seen ?? 0,
     hidden: counts[day]?.hidden ?? 0,
+    screenTimeMs: counts[day]?.screenTimeMs ?? 0,
+    topApps: counts[day]?.topApps ?? [],
   }));
 }

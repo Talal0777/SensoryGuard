@@ -22,10 +22,21 @@ export type ChildRecord = {
   protectionChangedAtMs: number | null;
   /** Whether uninstall protection is on (null if not reported yet). */
   uninstallProtectionOn: boolean | null;
+  /** Whether screen time can be measured (null if not reported yet). */
+  usageAccessOn: boolean | null;
   /** Parent's control: cover every Short (to show how SensoryGuard works). */
   demoMode: boolean;
   /** Parent's control: Shorts allowed per day; 0 means no limit. */
   dailyLimit: number;
+  /** Parent's control: screen time allowed per day in minutes; 0 = no limit. */
+  screenTimeLimit: number;
+};
+
+/** One app in a day's screen time report. */
+export type AppUsage = {
+  name: string;
+  packageName: string;
+  ms: number;
 };
 
 /** families/{parentUid}/children/{childId}/days/{yyyy-mm-dd} */
@@ -34,16 +45,10 @@ export type DayCounts = {
   seen: number;
   /** Shorts SensoryGuard covered that day. */
   hidden: number;
-};
-
-/** pairingCodes/{code} */
-export type PairingCodeRecord = {
-  code: string;
-  familyId: string;
-  childId: string;
-  childName: string;
-  expiresAtMs: number;
-  used: boolean;
+  /** Total screen time that day, in ms. */
+  screenTimeMs: number;
+  /** Most-used apps that day, longest first. */
+  topApps: AppUsage[];
 };
 
 /** devices/{childDeviceUid} */
