@@ -84,7 +84,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "1.0"
+        versionName "1.0.0"
     }
     signingConfigs {
         debug {
@@ -108,9 +108,20 @@ android {
     }
 }
 
+// Firebase version used by @react-native-firebase, so both parts of the app
+// use exactly the same Firebase libraries.
+def rnfbAppPackage = new groovy.json.JsonSlurper().parse(
+    file("$rootDir/../node_modules/@react-native-firebase/app/package.json"))
+def firebaseBomVersion = rnfbAppPackage.sdkVersions.android.firebase
+
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+
+    // Firebase sign-in for the protection service's reports (CloudReporter.kt)
+    implementation(platform("com.google.firebase:firebase-bom:$firebaseBomVersion"))
+    implementation("com.google.firebase:firebase-common")
+    implementation("com.google.firebase:firebase-auth")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
