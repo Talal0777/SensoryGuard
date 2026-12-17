@@ -9,11 +9,12 @@ import { StatusPill } from '../../shared/components/StatusPill';
 import { useProtectionStatus } from '../../protection/useProtectionStatus';
 import { protectionActions } from '../../protection/protectionActions';
 import type { ProtectionStatus } from '../../native/NativeProtection';
+import { formatDuration, formatLimit } from '../../reports/formatDuration';
 import { colors, radius, spacing, typography } from '../../theme';
 
 /**
- * Child mode: guides the two setup steps (protection and uninstall
- * protection), then shows today's Shorts and the parent's controls.
+ * Child mode: guides the three setup steps (protection, screen time and
+ * uninstall protection), then shows today's numbers and the parent's controls.
  */
 export function ProtectionSetup() {
   const { available, status } = useProtectionStatus();
@@ -39,7 +40,9 @@ export function ProtectionSetup() {
   }
 
   const setupDone =
-    status.accessibilityEnabled && status.uninstallProtectionEnabled;
+    status.accessibilityEnabled &&
+    status.usageAccessEnabled &&
+    status.uninstallProtectionEnabled;
 
   return (
     <>
@@ -59,13 +62,14 @@ function SetupSteps({ status }: { status: ProtectionStatus }) {
   const [showHelp, setShowHelp] = useState(false);
   const doneCount =
     Number(status.accessibilityEnabled) +
+    Number(status.usageAccessEnabled) +
     Number(status.uninstallProtectionEnabled);
 
   return (
     <View style={styles.card} testID="protection-setup">
       <View style={styles.row}>
         <Text style={styles.cardTitle}>Finish setting up</Text>
-        <StatusPill tone="warning" label={`${doneCount} of 2 done`} />
+        <StatusPill tone="warning" label={`${doneCount} of 3 done`} />
       </View>
       <Text style={styles.text}>
         Ask your parent to help you with these steps.
@@ -90,6 +94,23 @@ function SetupSteps({ status }: { status: ProtectionStatus }) {
 
       <SetupStep
         number={2}
+        title="Allow screen time"
+        text={
+          'Lets SensoryGuard measure how long apps are used. In "Usage access", tap SensoryGuard and switch on "Permit usage access".'
+        }
+        done={status.usageAccessEnabled}
+        testID="step-usage"
+      >
+        <PrimaryButton
+          testID="open-usage-access-button"
+          title="Open Usage access settings"
+          onPress={protectionActions.openUsageAccessSettings}
+          style={styles.button}
+        />
+      </SetupStep>
+
+      <SetupStep
+        number={3}
         title="Turn on uninstall protection"
         text="Stops SensoryGuard from being removed without your parent knowing. It cannot lock or change anything on this phone."
         done={status.uninstallProtectionEnabled}
@@ -204,6 +225,15 @@ function TodayCard({ status }: { status: ProtectionStatus }) {
           {left > 0
             ? `Daily limit: ${limit} Shorts. ${left} left today.`
             : `Daily limit of ${limit} Shorts reached. You can watch more tomorrow.`}
+        </Text>
+      ) : null}
+      {status.usageAccessEnabled ? (
+        <Text style={styles.note} testID="screen-time-note">
+          {status.screenTimeLimitMinutes > 0
+            ? `Screen time today: ${formatDuration(
+                status.screenTimeTodayMs,
+              )} of ${formatLimit(status.screenTimeLimitMinutes)}.`
+            : `Screen time today: ${formatDuration(status.screenTimeTodayMs)}.`}
         </Text>
       ) : null}
       {status.demoMode ? (
