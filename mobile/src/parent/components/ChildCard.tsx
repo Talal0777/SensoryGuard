@@ -4,6 +4,7 @@ import { StatusPill } from '../../shared/components/StatusPill';
 import { formatLastSeen, getPresence } from '../../pairing/presence';
 import type { ChildRecord, DayCounts } from '../../pairing/types';
 import { useTodayCounts } from '../../reports/useTodayCounts';
+import { formatDuration } from '../../reports/formatDuration';
 import { getChildAlerts } from '../childAlerts';
 import { colors, radius, spacing, typography } from '../../theme';
 
@@ -18,7 +19,9 @@ type Props = {
 };
 
 /** "Today: 14 Shorts · 2 hidden" or "Today: no Shorts yet". */
-export function formatTodayCounts(counts: DayCounts): string {
+export function formatTodayCounts(
+  counts: Pick<DayCounts, 'seen' | 'hidden'>,
+): string {
   if (counts.seen === 0 && counts.hidden === 0) {
     return 'Today: no Shorts yet';
   }
@@ -105,6 +108,11 @@ export function ChildCard({ child, parentUid, nowMs, onOpen }: Props) {
           {!waiting && today ? (
             <Text style={styles.meta} testID={`child-today-${child.id}`}>
               {formatTodayCounts(today)}
+            </Text>
+          ) : null}
+          {!waiting && today && today.screenTimeMs > 0 ? (
+            <Text style={styles.meta} testID={`child-screen-time-${child.id}`}>
+              {`Screen time: ${formatDuration(today.screenTimeMs)}`}
             </Text>
           ) : null}
         </View>
