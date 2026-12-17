@@ -1,7 +1,8 @@
 # Backend
 
-Firebase project: `sensoryguard-ebc44`. Everything runs on the free Spark plan:
-no Cloud Functions yet.
+Firebase project: `sensoryguard-ebc44`. Everything runs on the free Spark plan,
+with no Cloud Functions: the app talks to Firestore directly, and these
+security rules decide who may read and write each document.
 
 ## Files
 
@@ -14,13 +15,19 @@ no Cloud Functions yet.
 ## Data model
 
 ```
-families/{parentUid}                       { ownerId, updatedAt }
-  children/{childId}                       { name, status: waiting|connected,
-                                             deviceId, deviceModel, createdAt, pairedAt }
-pairingCodes/{code}                        { familyId, childId, childName, used,
-                                             usedBy, usedAt, createdAt, expiresAt }
-devices/{deviceUid}                        { familyId, childId, childName,
-                                             pairingCode, model, pairedAt }
+families/{parentUid}                        { ownerId, updatedAt }
+  children/{childId}                        { name, status: waiting|connected,
+                                              deviceId, deviceModel, createdAt, pairedAt,
+                                              lastSeenAt, protectionOn, protectionChangedAt,
+                                              uninstallProtectionOn, usageAccessOn,
+                                              demoMode, dailyLimit, screenTimeLimit }
+    days/{yyyy-mm-dd}                       { seen, hidden, screenTimeMs,
+                                              topApps: [{ name, packageName, ms }],
+                                              updatedAt }
+pairingCodes/{code}                         { familyId, childId, childName, used,
+                                              usedBy, usedAt, createdAt, expiresAt }
+devices/{deviceUid}                         { familyId, childId, childName,
+                                              pairingCode, model, pairedAt }
 ```
 
 - A parent signs in with email or Google. Their uid is the family id.
@@ -29,6 +36,17 @@ devices/{deviceUid}                        { familyId, childId, childName,
 - When a child's phone redeems a code, three documents change in one batch:
   the code is marked used, `devices/{uid}` is created, and the child is marked
   connected. The rules check that all three match each other.
+
+## Who may write what
+
+| Writer | May change |
+|---|---|
+| Parent | Their family; each child's name and controls (`demoMode`, `dailyLimit` 0–1000, `screenTimeLimit` 0–1440 minutes); unlinking or removing a child |
+| Linked child phone | Its heartbeat (`lastSeenAt` must be the server time, status flags must be true or false); its daily reports (Shorts counts only go up, screen time at most 24 hours, at most 10 top apps) |
+| Unlinked or other phone | Nothing |
+
+The linked phone may also read its own child profile, to follow the
+parent's controls.
 
 ## Publishing the rules
 
@@ -52,7 +70,7 @@ Needs Java 11 or newer (`java -version`).
 
 ```bash
 cd backend
-npm install
+npm ci
 npm test
 ```
 

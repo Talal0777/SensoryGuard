@@ -1,7 +1,7 @@
 {
   "name": "sensoryguard-backend",
   "version": "1.0.0",
-  "description": "Firebase rules and (later) Cloud Functions for SensoryGuard",
+  "description": "Firestore security rules and their tests for SensoryGuard",
   "scripts": {
     "test": "firebase emulators:exec --only firestore --project demo-sensoryguard \"jest --runInBand\"",
     "deploy:rules": "firebase deploy --only firestore:rules"
