@@ -18,6 +18,11 @@ function child(overrides: Partial<ChildRecord>): ChildRecord {
     createdAtMs: NOW - 60 * MIN,
     pairedAtMs: null,
     lastSeenAtMs: null,
+    protectionOn: null,
+    protectionChangedAtMs: null,
+    uninstallProtectionOn: null,
+    demoMode: false,
+    dailyLimit: 0,
     ...overrides,
   };
 }

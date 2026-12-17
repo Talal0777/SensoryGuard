@@ -5,6 +5,7 @@ import { HEARTBEAT_INTERVAL_MS } from '../src/pairing/presence';
 import {
   authMock,
   firestoreMock,
+  nativeProtection,
   renderApp,
   resetAppState,
   scanQr,
@@ -188,7 +189,8 @@ describe('parent: adding a child', () => {
   test('a waiting child in the list opens a fresh code', async () => {
     await seedCode();
     expect(await screen.findByText('Waiting to link')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('child-open-child-1'));
+    await fireEvent.press(screen.getByTestId('child-card-child-1'));
+    await fireEvent.press(await screen.findByTestId('detail-show-code'));
     expect(await screen.findByTestId('add-child-code')).toBeOnTheScreen();
     expect(screen.getByText("Link Ali's phone")).toBeOnTheScreen();
   });
@@ -214,9 +216,8 @@ describe("child's phone: linking", () => {
     await fireEvent.press(screen.getByTestId('link-button'));
 
     expect(await screen.findByTestId('child-linked')).toBeOnTheScreen();
-    expect(
-      screen.getByText("This phone is linked as Ali's phone."),
-    ).toBeOnTheScreen();
+    expect(screen.getByText('Hi, Ali')).toBeOnTheScreen();
+    expect(screen.getByText('✓ Linked to your parent')).toBeOnTheScreen();
 
     expect(firestoreMock.get('pairingCodes/ABC234')).toMatchObject({
       used: true,
@@ -418,10 +419,15 @@ describe('parent: unlinking and removing', () => {
     alertSpy.mockRestore();
   });
 
+  async function openChild() {
+    await fireEvent.press(await screen.findByTestId('child-card-child-1'));
+    await screen.findByTestId('child-detail');
+  }
+
   test('unlinks the phone so the child can be linked again', async () => {
     await seedLinkedChild(60 * 1000);
-    await fireEvent.press(await screen.findByTestId('child-manage-child-1'));
-    await pressAlertButton(alertSpy, 'Unlink phone');
+    await openChild();
+    await fireEvent.press(screen.getByTestId('detail-unlink'));
     expect(alertSpy).toHaveBeenLastCalledWith(
       "Unlink Ali's phone?",
       expect.any(String),
@@ -429,40 +435,56 @@ describe('parent: unlinking and removing', () => {
     );
     await pressAlertButton(alertSpy, 'Unlink');
 
-    expect(await screen.findByText('Waiting to link')).toBeOnTheScreen();
+    expect(await screen.findByTestId('detail-waiting')).toBeOnTheScreen();
     expect(firestoreMock.get(CHILD_PATH)).toMatchObject({
       status: 'waiting',
       deviceId: null,
       deviceModel: null,
       pairedAt: null,
       lastSeenAt: null,
+      protectionOn: null,
+      protectionChangedAt: null,
+      uninstallProtectionOn: null,
     });
     expect(firestoreMock.get('devices/device-uid')).toBeUndefined();
   });
 
-  test('removes a child and unlinks their phone', async () => {
+  test('removes a child, their daily reports and unlinks their phone', async () => {
     await seedLinkedChild(60 * 1000);
-    await fireEvent.press(await screen.findByTestId('child-manage-child-1'));
-    await pressAlertButton(alertSpy, 'Remove child');
+    await act(async () => {
+      firestoreMock.seed(`${CHILD_PATH}/days/2026-12-16`, {
+        seen: 4,
+        hidden: 1,
+      });
+      firestoreMock.seed(`${CHILD_PATH}/days/2026-12-17`, {
+        seen: 2,
+        hidden: 0,
+      });
+    });
+    await openChild();
+    await fireEvent.press(screen.getByTestId('detail-remove'));
     await pressAlertButton(alertSpy, 'Remove');
 
+    // Back on the home screen, with no children left.
     expect(await screen.findByTestId('children-empty')).toBeOnTheScreen();
     expect(firestoreMock.get(CHILD_PATH)).toBeUndefined();
     expect(firestoreMock.get('devices/device-uid')).toBeUndefined();
+    expect(
+      firestoreMock.paths().filter(path => path.startsWith(CHILD_PATH)),
+    ).toEqual([]);
   });
 
-  test('a waiting child can only be removed', async () => {
+  test('a waiting child can be removed but has no phone to unlink', async () => {
     await seedCode();
-    await fireEvent.press(await screen.findByTestId('child-manage-child-1'));
-    const buttons: AlertButton[] =
-      alertSpy.mock.calls[alertSpy.mock.calls.length - 1][2];
-    expect(buttons.map(b => b.text)).toEqual(['Remove child', 'Cancel']);
+    await openChild();
+    expect(screen.queryByTestId('detail-unlink')).toBeNull();
+    expect(screen.getByTestId('detail-remove')).toBeOnTheScreen();
   });
 
   test('cancel changes nothing', async () => {
     await seedLinkedChild(60 * 1000);
-    await fireEvent.press(await screen.findByTestId('child-manage-child-1'));
-    await pressAlertButton(alertSpy, 'Unlink phone');
+    await openChild();
+    await fireEvent.press(screen.getByTestId('detail-unlink'));
     await pressAlertButton(alertSpy, 'Cancel');
     expect(firestoreMock.get(CHILD_PATH)).toMatchObject({
       status: 'connected',
@@ -471,8 +493,8 @@ describe('parent: unlinking and removing', () => {
 
   test('explains when unlinking fails', async () => {
     await seedLinkedChild(60 * 1000);
-    await fireEvent.press(await screen.findByTestId('child-manage-child-1'));
-    await pressAlertButton(alertSpy, 'Unlink phone');
+    await openChild();
+    await fireEvent.press(screen.getByTestId('detail-unlink'));
     firestoreMock.failNextCommit('firestore/unavailable');
     await pressAlertButton(alertSpy, 'Unlink');
     expect(alertSpy).toHaveBeenLastCalledWith(
@@ -486,7 +508,7 @@ describe('parent: unlinking and removing', () => {
 });
 
 describe("child's phone: heartbeat", () => {
-  test('reports right after linking and every few minutes', async () => {
+  test('tells the protection service its link and reports every few minutes', async () => {
     await renderApp({ role: 'child' });
     await screen.findByTestId('child-link');
     await seedCode();
@@ -494,14 +516,34 @@ describe("child's phone: heartbeat", () => {
     await fireEvent.press(screen.getByTestId('link-button'));
     await screen.findByTestId('child-linked');
 
-    const first = firestoreMock.get(CHILD_PATH)!.lastSeenAt.toMillis();
-    expect(first).toBeGreaterThan(0);
+    expect(nativeProtection.setLink).toHaveBeenLastCalledWith(
+      PARENT_UID,
+      'child-1',
+    );
+    expect(nativeProtection.sendHeartbeat).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       jest.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
     });
-    const second = firestoreMock.get(CHILD_PATH)!.lastSeenAt.toMillis();
-    expect(second).toBeGreaterThanOrEqual(first + HEARTBEAT_INTERVAL_MS);
+    expect(nativeProtection.sendHeartbeat).toHaveBeenCalledTimes(2);
+  });
+
+  test('clears the link in the protection service when unlinked', async () => {
+    authMock.setUser(null);
+    await seedLinkedChild(60 * 1000);
+    await renderApp({ role: 'child' });
+    await screen.findByTestId('child-linked');
+    expect(nativeProtection.setLink).toHaveBeenLastCalledWith(
+      PARENT_UID,
+      'child-1',
+    );
+
+    await act(async () => {
+      const store = jest.requireMock('@react-native-firebase/firestore');
+      await store.deleteDoc({ type: 'doc', path: 'devices/device-uid' });
+    });
+    await screen.findByTestId('child-link');
+    expect(nativeProtection.setLink).toHaveBeenLastCalledWith('', '');
   });
 
   test('goes back to the link screen when the parent unlinks it', async () => {
