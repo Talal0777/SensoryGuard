@@ -90,7 +90,7 @@ describe('child details', () => {
     expect(screen.getByTestId(`week-chart-${days[6]}`)).toHaveTextContent(
       '3Today',
     );
-    expect(screen.getByTestId('week-total')).toHaveTextContent(
+    expect(screen.getByTestId('week-chart-total')).toHaveTextContent(
       '8 this week · 1 hidden',
     );
   });

@@ -21,8 +21,10 @@ function child(overrides: Partial<ChildRecord>): ChildRecord {
     protectionOn: null,
     protectionChangedAtMs: null,
     uninstallProtectionOn: null,
+    usageAccessOn: null,
     demoMode: false,
     dailyLimit: 0,
+    screenTimeLimit: 0,
     ...overrides,
   };
 }

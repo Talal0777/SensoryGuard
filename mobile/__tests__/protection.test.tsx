@@ -47,10 +47,11 @@ describe('setup: protection off', () => {
     await renderLinkedChild();
   });
 
-  test('shows the two setup steps, none done yet', async () => {
+  test('shows the three setup steps, none done yet', async () => {
     expect(await screen.findByTestId('protection-setup')).toBeOnTheScreen();
-    expect(screen.getByText('0 of 2 done')).toBeOnTheScreen();
+    expect(screen.getByText('0 of 3 done')).toBeOnTheScreen();
     expect(screen.getByTestId('step-protection')).toBeOnTheScreen();
+    expect(screen.getByTestId('step-usage')).toBeOnTheScreen();
     expect(screen.getByTestId('step-uninstall')).toBeOnTheScreen();
     expect(screen.queryByTestId('protection-on')).toBeNull();
   });
@@ -74,13 +75,20 @@ describe('setup: protection off', () => {
     expect(nativeProtection.openAppSettings).toHaveBeenCalledTimes(1);
   });
 
-  test('moves to step 2 once Accessibility is turned on', async () => {
+  test('opens Usage access settings for screen time', async () => {
+    await fireEvent.press(
+      await screen.findByTestId('open-usage-access-button'),
+    );
+    expect(nativeProtection.openUsageAccessSettings).toHaveBeenCalledTimes(1);
+  });
+
+  test('moves on once Accessibility is turned on', async () => {
     await screen.findByTestId('protection-setup');
     protectionMock.set({ accessibilityEnabled: true });
     await act(async () => {
       jest.advanceTimersByTime(STATUS_POLL_MS);
     });
-    expect(screen.getByText('1 of 2 done')).toBeOnTheScreen();
+    expect(screen.getByText('1 of 3 done')).toBeOnTheScreen();
     expect(screen.getByTestId('step-protection-done')).toBeOnTheScreen();
     expect(screen.getByTestId('protection-on')).toBeOnTheScreen();
 
@@ -93,6 +101,7 @@ describe('protection fully set up', () => {
   beforeEach(async () => {
     protectionMock.set({
       accessibilityEnabled: true,
+      usageAccessEnabled: true,
       uninstallProtectionEnabled: true,
     });
     await renderLinkedChild();
@@ -128,6 +137,24 @@ describe('protection fully set up', () => {
     });
     expect(screen.getByTestId('daily-limit-note')).toHaveTextContent(
       /Daily limit of 30 Shorts reached/,
+    );
+  });
+
+  test("shows today's screen time and the parent's limit", async () => {
+    protectionMock.set({ screenTimeTodayMs: 75 * 60000 });
+    await act(async () => {
+      jest.advanceTimersByTime(STATUS_POLL_MS);
+    });
+    expect(screen.getByTestId('screen-time-note')).toHaveTextContent(
+      'Screen time today: 1 h 15 min.',
+    );
+
+    protectionMock.set({ screenTimeLimitMinutes: 120 });
+    await act(async () => {
+      jest.advanceTimersByTime(STATUS_POLL_MS);
+    });
+    expect(screen.getByTestId('screen-time-note')).toHaveTextContent(
+      'Screen time today: 1 h 15 min of 2 h.',
     );
   });
 
