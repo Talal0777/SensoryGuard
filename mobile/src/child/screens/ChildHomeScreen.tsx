@@ -40,7 +40,13 @@ export function ChildHomeScreen({
 }: RootScreenProps<'ChildHome'>) {
   const link = useDeviceLink();
   const { resetRole } = useRole();
-  useHeartbeat(link.status === 'linked' ? link.link : null);
+  useHeartbeat(
+    link.status === 'linked'
+      ? link.link
+      : link.status === 'unlinked'
+      ? null
+      : undefined,
+  );
 
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -119,7 +125,7 @@ export function ChildHomeScreen({
   const devButton = __DEV__ ? (
     <SecondaryButton
       testID="reset-role-button"
-      title="Change role (dev only)"
+      title="Change role (development build)"
       onPress={handleResetRole}
       style={styles.devButton}
     />
@@ -159,16 +165,17 @@ export function ChildHomeScreen({
         <ScrollView contentContainerStyle={styles.scroll} testID="child-linked">
           <View style={styles.header}>
             <Logo size={56} />
-            <Text style={styles.title}>Child mode</Text>
+            <Text style={styles.title}>{`Hi, ${link.link.childName}`}</Text>
             <Text style={styles.subtitle}>
-              {`This phone is linked as ${link.link.childName}'s phone.`}
+              SensoryGuard helps keep YouTube Shorts safe on this phone.
             </Text>
           </View>
 
           <View style={styles.linkedCard}>
             <Text style={styles.linkedTitle}>✓ Linked to your parent</Text>
             <Text style={styles.linkedText}>
-              Your parent will see reports of Shorts that SensoryGuard blocks.
+              Your parent can see how many Shorts you watch each day and can set
+              a daily limit.
             </Text>
           </View>
 
