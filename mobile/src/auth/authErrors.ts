@@ -15,6 +15,10 @@ const FIREBASE_MESSAGES: Record<string, string> = {
     'No internet connection. Check your connection and try again.',
   'auth/account-exists-with-different-credential':
     'This email is already registered with a different sign-in method.',
+  'auth/user-mismatch':
+    'That is a different account. Choose the account you are signed in with.',
+  'auth/requires-recent-login':
+    'For your security, log out, log back in and try again.',
 };
 
 /** Google Sign-In error code meaning the app's SHA-1 or client ID is wrong. */
@@ -44,7 +48,7 @@ export function getAuthErrorMessage(error: unknown): string {
     return 'Google sign-in is already in progress.';
   }
   if (code === GOOGLE_DEVELOPER_ERROR || code === 'DEVELOPER_ERROR') {
-    return 'Google sign-in is not set up correctly for this build (check the SHA-1 in Firebase).';
+    return "Google sign-in isn't available right now. Log in with your email and password instead.";
   }
   return 'Something went wrong. Please try again.';
 }

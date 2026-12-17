@@ -79,7 +79,7 @@ export function SignUpScreen({ navigation }: RootScreenProps<'SignUp'>) {
     <AuthLayout
       testID="signup-screen"
       title="Create your account"
-      subtitle="You'll use this account to link your child's phone and see reports."
+      subtitle="You'll use this account to link your children's phones, see their activity and set limits."
       footer={
         <View style={styles.row}>
           <Text style={styles.muted}>Already have an account? </Text>
