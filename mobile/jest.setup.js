@@ -423,6 +423,9 @@ jest.mock('./src/native/NativeProtection', () => {
   const initial = {
     accessibilityEnabled: false,
     uninstallProtectionEnabled: false,
+    usageAccessEnabled: false,
+    screenTimeTodayMs: 0,
+    screenTimeLimitMinutes: 0,
     demoMode: false,
     dailyLimit: 0,
     seenToday: 0,
@@ -437,6 +440,7 @@ jest.mock('./src/native/NativeProtection', () => {
       getStatus: jest.fn(async () => ({ ...mockStatus })),
       openAccessibilitySettings: jest.fn(),
       openAppSettings: jest.fn(),
+      openUsageAccessSettings: jest.fn(),
       enableUninstallProtection: jest.fn(),
       setLink: jest.fn(),
       sendHeartbeat: jest.fn(),

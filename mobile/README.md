@@ -2,10 +2,12 @@
 
 One React Native app with two modes:
 
-- **Parent mode:** add a child with a QR code and view reports
-- **Child mode:** protects the phone while watching YouTube Shorts
+- **Parent mode:** link a child's phone with a QR code, see each child's
+  status, Shorts and screen time, and set limits
+- **Child mode:** protects the phone while watching YouTube Shorts and
+  reports to the parent
 
-Android only. React Native 0.89, TypeScript.
+Android only. React Native 0.89 (New Architecture), TypeScript.
 
 ## Requirements
 
@@ -19,12 +21,28 @@ Android only. React Native 0.89, TypeScript.
 
 ```bash
 cd mobile
-npm install
+npm ci
 npm start          # terminal 1: starts Metro
 npm run android    # terminal 2: builds and installs on the phone
 ```
 
 The first Android build downloads Gradle and libraries, so it can take 5 to 15 minutes.
+
+## Release APK
+
+```bash
+cd mobile/android
+./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+```
+
+The APK is written to `android/app/build/outputs/apk/release/app-release.apk`.
+Building only `arm64-v8a` (64-bit phones from about 2017 on) is several times
+faster. Leave the option out to build for all phone types.
+
+Installing an APK outside the Play Store: Google Play Protect may block it,
+because SensoryGuard uses Accessibility and device admin. On a test phone,
+turn off Play Store → Play Protect → ⚙ → "Scan apps with Play Protect",
+install, then turn it back on.
 
 ## Scripts
 
@@ -43,39 +61,50 @@ The first Android build downloads Gradle and libraries, so it can take 5 to 15 m
 ```
 src/
 ├── App.tsx                 root: providers + navigation
-├── config/firebase.ts      Google web client ID
+├── config/                 Google web client ID, app version
 ├── navigation/             RootNavigator (decides which screens exist), route types
 ├── theme/                  colors, spacing, typography (white + blue)
 ├── auth/
 │   ├── AuthProvider.tsx    who is logged in (Firebase listener)
 │   ├── authService.ts      all Firebase / Google sign-in calls
+│   ├── accountService.ts   confirm identity and delete the account
 │   ├── authErrors.ts       turns error codes into friendly messages
 │   ├── validation.ts       email, password, name checks
-│   ├── components/         AuthLayout, GoogleButton, OrDivider
+│   ├── components/         AuthLayout, GoogleButton
 │   └── screens/            LoginScreen, SignUpScreen, ForgotPasswordScreen
 ├── onboarding/
 │   ├── screens/            SplashScreen, RoleSelectScreen
 │   ├── components/         RoleCard
 │   └── illustrations/      ParentsIllustration, ChildIllustration
-├── pairing/                linking a child's phone to a parent
-│   ├── pairingCode.ts      generate / validate / parse codes and QR values
-│   ├── familyRepository.ts parent side: children + pairing codes (Firestore)
-│   ├── deviceRepository.ts child side: anonymous sign-in + redeeming a code
-│   └── useChildren.ts, useDeviceLink.ts   live Firestore listeners
+├── pairing/                linking a child's phone to a parent, heartbeat, online status
+├── reports/                daily Shorts counts, screen time and 7-day history
+├── native/                 interface to the Kotlin protection module
+├── protection/             child mode: protection status and settings shortcuts
 ├── parent/
-│   ├── screens/            ParentHomeScreen (children list), AddChildScreen (QR)
-│   └── components/         ChildCard
+│   ├── screens/            ParentHomeScreen, AddChildScreen (QR),
+│   │                       ChildDetailScreen, SettingsScreen
+│   ├── components/         ChildCard, WeekChart, RenameChildModal
+│   └── childAlerts.ts      warnings shown to the parent
 ├── child/
 │   ├── screens/            ChildHomeScreen (link / linked), ScanCodeScreen
-│   └── components/         QrScanner (rear camera + QR detection)
+│   └── components/         ProtectionSetup, QrScanner
 └── shared/
     ├── components/         buttons, TextField, TextLink, FormMessage, Logo, ...
+    ├── hooks/              useNow (a clock for "last seen" and countdowns)
     ├── state/              RoleProvider (parent / child choice)
     ├── storage/            roleStorage
     └── types/              UserRole
 __tests__/                  Jest tests
 test-utils/                 test helpers (renderApp, fake Firebase controls)
 android/                    native Android project
+└── app/src/main/java/com/sensoryguard/protection/
+    ├── ShortsAccessibilityService.kt  notices Shorts, covers them, enforces limits
+    ├── OverlayController.kt           the black cover
+    ├── ScreenTime.kt                  screen time per app from usage events
+    ├── CloudReporter.kt               reports to the parent in the background
+    ├── UninstallGuard.kt              uninstall protection (device admin)
+    ├── ProtectionStore.kt             link, controls and counts on the phone
+    └── ProtectionModule.kt            the bridge to the JavaScript side
 ```
 
 ## How the app decides what to show
@@ -84,9 +113,9 @@ android/                    native Android project
 |---|---|
 | Loading (at least 1.5 s) | Splash |
 | No role chosen | Role select |
-| Child | Child home (link to parent, or linked) → Scan code |
+| Child | Child home (link to parent, or setup and today) → Scan code |
 | Parent, logged out | Login → Sign up / Forgot password |
-| Parent, logged in | Parent home → Add child |
+| Parent, logged in | Parent home → Add child, Child details, Settings |
 
 Logging in, logging out or changing the role switches screens automatically.
 
@@ -101,25 +130,39 @@ Logging in, logging out or changing the role switches screens automatically.
 - Google sign-in only works for builds signed with a key whose SHA-1 is added in Firebase.
   The debug key (`android/app/debug.keystore`) SHA-1 is
   `5E:8F:16:06:2E:A3:CD:2C:4A:0D:54:78:76:BA:A6:F3:8C:AB:F6:25`.
-  A release key must be added separately before building a release APK.
+  A release key must be added separately before building with one.
 
-## Linking a child's phone (pairing)
+## Linking and setting up a child's phone
 
 1. Parent phone: Add child → enter a name → a QR code and a 6-character code appear (valid 10 minutes).
 2. Child phone: choose "I'm a child" → Scan QR code (or type the code).
-3. Both screens update live: the child shows "Linked", the parent shows "Connected".
+3. Child phone: finish the three setup steps:
+   - **Turn on protection** (Accessibility → SensoryGuard protection)
+   - **Allow screen time** (Usage access → SensoryGuard)
+   - **Turn on uninstall protection** (device admin)
 
-The child's phone needs the camera permission only to scan the QR code.
+   On Android 13 and newer, an app installed from an APK first needs
+   App info → ⋮ → "Allow restricted settings". The app explains this.
+4. The parent's phone shows the child as online, with today's Shorts and screen time.
+
+Calls, messages and Settings always stay usable when the screen time limit is reached.
+
+To uninstall SensoryGuard from a child's phone, first turn off
+Settings → Security → Device admin apps → SensoryGuard uninstall protection.
 
 ## Troubleshooting on Windows
 
 - **"Filename longer than 260 characters"** during the build: enable long paths. Run PowerShell as administrator:
   `New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1 -PropertyType DWORD -Force`
-  then restart. If it still fails, move the project to a short path without spaces, such as `D:\FYP\SensoryGuard`.
-- **Build errors after changing native libraries:** `cd android && gradlew clean`, then `npm run android` again.
+  then restart. If it still fails, move the project to a short path without spaces, such as `D:\SG`.
+- **"ninja: manifest 'build.ninja' still dirty"**: the project path is too long or has spaces. Use a short path such as `D:\SG`.
+- **"detected dubious ownership"** from Git: run `git config --global --add safe.directory D:/SG`.
+- **Build errors after changing native libraries:** `cd android && gradlew clean`, then build again.
 - **App shows a red error screen:** make sure `npm start` is running and the phone is on USB.
-- **Google sign-in says "not set up correctly":** the SHA-1 of the key that signed the app
+- **Google sign-in "isn't available right now":** the SHA-1 of the key that signed the app
   is missing in Firebase, or `google-services.json` is outdated. Add the SHA-1, download
-  the file again, and rebuild with `npm run android`.
+  the file again, and rebuild.
 - **Changed native libraries or `google-services.json`:** stop Metro and rebuild with
   `npm run android`. Reloading JavaScript is not enough.
+- **The old app icon still shows after an update:** the phone's launcher keeps old icons.
+  Restart the phone, or uninstall the old app first.

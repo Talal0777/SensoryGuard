@@ -6,7 +6,8 @@ rules_version = '2';
 //   families/{parentUid}                      one family per parent account
 //   families/{parentUid}/children/{childId}   child profiles
 //   families/{parentUid}/children/{childId}/days/{yyyy-mm-dd}
-//                                             daily Shorts counts from the phone
+//                                             daily report from the phone:
+//                                             Shorts counts and screen time
 //   pairingCodes/{code}                       short-lived codes shown as a QR
 //   devices/{deviceUid}                        a child's phone (anonymous user)
 //
@@ -38,6 +39,11 @@ service cloud.firestore {
       return limit is int && limit >= 0 && limit <= 1000;
     }
 
+    // Daily screen time limit in minutes set by the parent: 0 means no limit.
+    function validScreenTimeLimit(minutes) {
+      return minutes is int && minutes >= 0 && minutes <= 1440;
+    }
+
     // ---------------------------------------------------------------- families
     match /families/{familyId} {
       allow read, delete: if ownsFamily(familyId);
@@ -60,20 +66,23 @@ service cloud.firestore {
           && request.resource.data.pairedAt == null;
 
         // The parent may rename a child and change its controls:
-        // demo mode (cover every Short) and the daily Shorts limit.
+        // demo mode (cover every Short), the daily Shorts limit and the
+        // daily screen time limit.
         allow update: if ownsFamily(familyId)
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['name', 'demoMode', 'dailyLimit'])
+               .hasOnly(['name', 'demoMode', 'dailyLimit', 'screenTimeLimit'])
           && validName(request.resource.data.name)
           && request.resource.data.get('demoMode', false) is bool
-          && validLimit(request.resource.data.get('dailyLimit', 0));
+          && validLimit(request.resource.data.get('dailyLimit', 0))
+          && validScreenTimeLimit(request.resource.data.get('screenTimeLimit', 0));
 
         // The parent may unlink the child's phone: the child goes back to
         // "waiting" with no device, so a new code can link a phone again.
         allow update: if ownsFamily(familyId)
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['status', 'deviceId', 'deviceModel', 'pairedAt', 'lastSeenAt',
-                         'protectionOn', 'protectionChangedAt', 'uninstallProtectionOn'])
+                         'protectionOn', 'protectionChangedAt', 'uninstallProtectionOn',
+                         'usageAccessOn'])
           && request.resource.data.status == 'waiting'
           && request.resource.data.deviceId == null
           && request.resource.data.deviceModel == null
@@ -81,20 +90,22 @@ service cloud.firestore {
           && request.resource.data.get('lastSeenAt', null) == null
           && request.resource.data.get('protectionOn', null) == null
           && request.resource.data.get('protectionChangedAt', null) == null
-          && request.resource.data.get('uninstallProtectionOn', null) == null;
+          && request.resource.data.get('uninstallProtectionOn', null) == null
+          && request.resource.data.get('usageAccessOn', null) == null;
 
         // Heartbeat: the linked phone records when it was last active,
-        // whether protection (the accessibility service) is switched on and
-        // whether uninstall protection (device admin) is switched on.
+        // whether protection (the accessibility service), uninstall
+        // protection (device admin) and usage access (screen time) are on.
         allow update: if signedIn()
           && resource.data.status == 'connected'
           && resource.data.deviceId == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['lastSeenAt', 'protectionOn', 'protectionChangedAt',
-                         'uninstallProtectionOn'])
+                         'uninstallProtectionOn', 'usageAccessOn'])
           && request.resource.data.lastSeenAt == request.time
           && request.resource.data.get('protectionOn', true) is bool
           && request.resource.data.get('uninstallProtectionOn', true) is bool
+          && request.resource.data.get('usageAccessOn', true) is bool
           && (!request.resource.data.diff(resource.data).affectedKeys()
                 .hasAny(['protectionChangedAt'])
               || request.resource.data.protectionChangedAt == request.time);
@@ -112,8 +123,9 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/devices/$(request.auth.uid)).data.familyId == familyId
           && getAfter(/databases/$(database)/documents/devices/$(request.auth.uid)).data.childId == childId;
 
-        // Daily counts written by the linked phone: how many Shorts it saw
-        // and how many it hid. Counts only go up; the parent reads them.
+        // Daily report written by the linked phone: how many Shorts it saw
+        // and hid (these only go up), total screen time and the most-used
+        // apps. The parent reads them.
         match /days/{day} {
           function child() {
             return get(/databases/$(database)/documents/families/$(familyId)/children/$(childId)).data;
@@ -125,21 +137,27 @@ service cloud.firestore {
               && child().deviceId == request.auth.uid;
           }
 
-          function validCounts() {
+          function validReport() {
+            let data = request.resource.data;
             return day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
-              && request.resource.data.keys().hasOnly(['seen', 'hidden', 'updatedAt'])
-              && request.resource.data.seen is int
-              && request.resource.data.seen >= 0
-              && request.resource.data.hidden is int
-              && request.resource.data.hidden >= 0
-              && request.resource.data.updatedAt == request.time;
+              && data.keys().hasOnly(['seen', 'hidden', 'screenTimeMs', 'topApps', 'updatedAt'])
+              && data.get('seen', 0) is int
+              && data.get('seen', 0) >= 0
+              && data.get('hidden', 0) is int
+              && data.get('hidden', 0) >= 0
+              && data.get('screenTimeMs', 0) is int
+              && data.get('screenTimeMs', 0) >= 0
+              && data.get('screenTimeMs', 0) <= 86400000
+              && data.get('topApps', []) is list
+              && data.get('topApps', []).size() <= 10
+              && data.updatedAt == request.time;
           }
 
           allow read, delete: if ownsFamily(familyId);
-          allow create: if isLinkedPhone() && validCounts();
-          allow update: if isLinkedPhone() && validCounts()
-            && request.resource.data.seen >= resource.data.seen
-            && request.resource.data.hidden >= resource.data.hidden;
+          allow create: if isLinkedPhone() && validReport();
+          allow update: if isLinkedPhone() && validReport()
+            && request.resource.data.get('seen', 0) >= resource.data.get('seen', 0)
+            && request.resource.data.get('hidden', 0) >= resource.data.get('hidden', 0);
         }
       }
     }

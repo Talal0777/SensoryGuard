@@ -48,10 +48,16 @@ function toChildRecord(id: string, data: Record<string, unknown>): ChildRecord {
       typeof data.uninstallProtectionOn === 'boolean'
         ? data.uninstallProtectionOn
         : null,
+    usageAccessOn:
+      typeof data.usageAccessOn === 'boolean' ? data.usageAccessOn : null,
     demoMode: data.demoMode === true,
     dailyLimit:
       typeof data.dailyLimit === 'number' && data.dailyLimit > 0
         ? Math.floor(data.dailyLimit)
+        : 0,
+    screenTimeLimit:
+      typeof data.screenTimeLimit === 'number' && data.screenTimeLimit > 0
+        ? Math.floor(data.screenTimeLimit)
         : 0,
   };
 }
@@ -199,6 +205,7 @@ export async function unlinkChild(
     protectionOn: null,
     protectionChangedAt: null,
     uninstallProtectionOn: null,
+    usageAccessOn: null,
   });
   if (child.deviceId) {
     batch.delete(doc(db, 'devices', child.deviceId));
@@ -224,6 +231,8 @@ export async function renameChild(
 export type ChildControls = {
   demoMode?: boolean;
   dailyLimit?: number;
+  /** Minutes per day; 0 = no limit. */
+  screenTimeLimit?: number;
 };
 
 /** Changes the parent's controls for a child's phone. */

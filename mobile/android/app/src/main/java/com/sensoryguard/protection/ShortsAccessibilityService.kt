@@ -12,19 +12,30 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
- * Watches the YouTube app and notices when the Shorts player is open and when
- * a new Short starts. It covers a Short with the black overlay when the
- * parent's controls say so (demo mode, or the daily limit is used up), and
- * reports to the parent (see [CloudReporter]).
+ * SensoryGuard's protection service.
+ *
+ * - Watches the YouTube app, notices when the Shorts player is open and when
+ *   a new Short starts, and covers a Short when the parent's controls say so
+ *   (demo mode, or the daily Shorts limit is used up).
+ * - Covers other apps once the daily screen time limit is used up. Calls,
+ *   messages, Settings and SensoryGuard always stay usable.
+ * - Reports to the parent (see [CloudReporter]).
  *
  * Shorts are recognised by YouTube's view ids ("reel_…"). YouTube can rename
  * these in an update, so the ids are kept in one list below.
  */
 class ShortsAccessibilityService : AccessibilityService() {
 
+  /** What the cover on screen is for, if one is showing. */
+  private enum class Cover {
+    SHORT,
+    SCREEN_TIME,
+  }
+
   private val handler = Handler(Looper.getMainLooper())
   private lateinit var overlay: OverlayController
 
+  private var cover: Cover? = null
   private var inShorts = false
   private var lastShortAt = 0L
   private var lastTreeCheckAt = 0L
@@ -38,16 +49,28 @@ class ShortsAccessibilityService : AccessibilityService() {
         }
       }
 
+  /** Notices when the screen time limit runs out while an app stays open. */
+  private val screenTimeLoop =
+      object : Runnable {
+        override fun run() {
+          rootInActiveWindow?.packageName?.toString()?.let { onAppInFront(it, null) }
+          handler.postDelayed(this, SCREEN_TIME_CHECK_MS)
+        }
+      }
+
   override fun onServiceConnected() {
     super.onServiceConnected()
     overlay = OverlayController(this)
     handler.removeCallbacks(heartbeatLoop)
+    handler.removeCallbacks(screenTimeLoop)
     heartbeatLoop.run()
+    handler.postDelayed(screenTimeLoop, SCREEN_TIME_CHECK_MS)
   }
 
   /** Called when protection is switched off in Accessibility settings. */
   override fun onUnbind(intent: Intent?): Boolean {
     handler.removeCallbacks(heartbeatLoop)
+    handler.removeCallbacks(screenTimeLoop)
     // The settings change may take a moment to be visible: report after it.
     CloudReporter.heartbeatAfter(this, UNBIND_REPORT_DELAY_MS)
     return super.onUnbind(intent)
@@ -67,6 +90,12 @@ class ShortsAccessibilityService : AccessibilityService() {
     CloudReporter.heartbeatIfDue(this)
     val pkg = event.packageName?.toString() ?: return
 
+    if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+      if (onAppInFront(pkg, event.className)) return
+    }
+    // While the screen time cover is up, nothing else changes the screen.
+    if (cover == Cover.SCREEN_TIME) return
+
     if (pkg != YOUTUBE_PACKAGE) {
       // Another app came to the front: leave Shorts and remove the cover.
       if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
@@ -83,6 +112,66 @@ class ShortsAccessibilityService : AccessibilityService() {
       AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> checkShortsVisible(force = false)
     }
   }
+
+  // ------------------------------------------------------------ screen time
+
+  /**
+   * An app is in front. Covers it if the screen time limit is used up.
+   * Returns true if the event needs no further handling.
+   */
+  private fun onAppInFront(pkg: String, className: CharSequence?): Boolean {
+    // SensoryGuard's own cover and the notification shade or keyboard do not
+    // change which app the child is using.
+    val ownActivity = className?.toString()?.startsWith(packageName) == true
+    if ((pkg == packageName && !ownActivity) || pkg in IGNORED_PACKAGES) {
+      return cover == Cover.SCREEN_TIME
+    }
+
+    if (ScreenTime.isAlwaysAllowed(this, pkg)) {
+      if (cover == Cover.SCREEN_TIME) hideCover()
+      return false
+    }
+
+    val limitMinutes = ProtectionStore.screenTimeLimitMinutes(this)
+    val limitReached =
+        limitMinutes > 0 && ScreenTime.todayTotalMs(this) >= limitMinutes * MINUTE_MS
+    if (limitReached) {
+      if (cover != Cover.SCREEN_TIME) {
+        hideCover()
+        inShorts = false
+        showCover(Cover.SCREEN_TIME, screenTimeCover(limitMinutes))
+      }
+      return true
+    }
+
+    if (cover == Cover.SCREEN_TIME) hideCover()
+    return false
+  }
+
+  private fun screenTimeCover(limitMinutes: Int) =
+      OverlayController.Content(
+          title = "Screen time is up for today",
+          message =
+              "You have used ${formatMinutes(limitMinutes)} today, the limit your parent set. " +
+                  "You can still make calls and send messages.",
+          buttonText = "Go to home screen",
+          onButton = {
+            hideCover()
+            performGlobalAction(GLOBAL_ACTION_HOME)
+          },
+      )
+
+  private fun formatMinutes(minutes: Int): String {
+    val hours = minutes / 60
+    val rest = minutes % 60
+    return when {
+      hours == 0 -> "$rest min"
+      rest == 0 -> if (hours == 1) "1 hour" else "$hours hours"
+      else -> "$hours h $rest min"
+    }
+  }
+
+  // ----------------------------------------------------------------- Shorts
 
   /**
    * Swiping to the next Short scrolls a full-screen list. Scrolling comments
@@ -146,20 +235,20 @@ class ShortsAccessibilityService : AccessibilityService() {
     val now = SystemClock.elapsedRealtime()
     // One swipe produces several scroll events; count it once.
     if (now - lastShortAt < NEW_SHORT_DEBOUNCE_MS) return
-    if (overlay.isShowing) return
+    if (cover != null) return
     lastShortAt = now
 
     val day = CloudReporter.today()
     val seenToday = ProtectionStore.recordShort(this, day)
     val limit = ProtectionStore.dailyLimit(this)
-    val cover =
+    val content =
         when {
           limit in 1 until seenToday -> limitReachedCover(limit)
           ProtectionStore.isDemoMode(this) -> hiddenShortCover()
           else -> null
         }
-    if (cover != null) overlay.show(cover)
-    val hidden = cover != null && overlay.isShowing
+    if (content != null) showCover(Cover.SHORT, content)
+    val hidden = content != null && overlay.isShowing
     if (hidden) ProtectionStore.recordHidden(this, day)
     CloudReporter.recordShort(this, hidden)
   }
@@ -184,7 +273,7 @@ class ShortsAccessibilityService : AccessibilityService() {
 
   private fun leaveShorts() {
     inShorts = false
-    overlay.hide()
+    if (cover == Cover.SHORT) hideCover()
   }
 
   /** Removes the cover and goes to the home screen. */
@@ -195,7 +284,7 @@ class ShortsAccessibilityService : AccessibilityService() {
 
   /** Removes the cover and swipes up to the next Short. */
   private fun skipToNextShort() {
-    overlay.hide()
+    hideCover()
     lastShortAt = SystemClock.elapsedRealtime() - NEW_SHORT_DEBOUNCE_MS
     if (!inShorts) return
     handler.postDelayed({ swipeUp() }, 150)
@@ -216,6 +305,18 @@ class ShortsAccessibilityService : AccessibilityService() {
     dispatchGesture(gesture, null, null)
   }
 
+  // ----------------------------------------------------------------- cover
+
+  private fun showCover(kind: Cover, content: OverlayController.Content) {
+    overlay.show(content)
+    cover = if (overlay.isShowing) kind else null
+  }
+
+  private fun hideCover() {
+    overlay.hide()
+    cover = null
+  }
+
   companion object {
     const val YOUTUBE_PACKAGE = "com.google.android.youtube"
 
@@ -233,6 +334,8 @@ class ShortsAccessibilityService : AccessibilityService() {
     private const val TREE_CHECK_INTERVAL_MS = 500L
     private const val NEW_SHORT_DEBOUNCE_MS = 800L
     private const val UNBIND_REPORT_DELAY_MS = 1_500L
+    private const val SCREEN_TIME_CHECK_MS = 60_000L
+    private const val MINUTE_MS = 60_000L
 
     /** A scrolled view at least this tall (share of the screen) is the Shorts pager. */
     private const val FULL_SCREEN_RATIO = 0.6f

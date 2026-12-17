@@ -30,11 +30,22 @@ import type { RootScreenProps } from '../../navigation/types';
 import { colors, radius, spacing, typography } from '../../theme';
 import { describePresence } from '../components/ChildCard';
 import { RenameChildModal } from '../components/RenameChildModal';
-import { WeekChart } from '../components/WeekChart';
+import { ScreenTimeChart, WeekChart } from '../components/WeekChart';
+import { formatDuration, formatLimit } from '../../reports/formatDuration';
 import { getChildAlerts } from '../childAlerts';
 
 /** Choices for the daily Shorts limit (0 = no limit). */
 export const DAILY_LIMIT_OPTIONS = [0, 15, 30, 60, 120];
+
+/** Choices for the daily screen time limit in minutes (0 = no limit). */
+export const SCREEN_TIME_LIMIT_OPTIONS = [0, 60, 120, 180, 240];
+
+/** The standard choices, plus the current value if it is a custom one. */
+function withCurrent(options: number[], current: number): number[] {
+  return options.includes(current)
+    ? options
+    : [...options, current].sort((a, b) => a - b);
+}
 
 const NETWORK_HELP = 'Check your internet connection and try again.';
 
@@ -113,9 +124,13 @@ export function ChildDetailScreen({
   const { pill, detail } = describePresence(child, nowMs);
   const alerts = getChildAlerts(child, nowMs);
   const today = history[history.length - 1];
-  const limitOptions = DAILY_LIMIT_OPTIONS.includes(child.dailyLimit)
-    ? DAILY_LIMIT_OPTIONS
-    : [...DAILY_LIMIT_OPTIONS, child.dailyLimit].sort((a, b) => a - b);
+  const limitOptions = withCurrent(DAILY_LIMIT_OPTIONS, child.dailyLimit);
+  const screenLimitOptions = withCurrent(
+    SCREEN_TIME_LIMIT_OPTIONS,
+    child.screenTimeLimit,
+  );
+  const screenLimitMs = child.screenTimeLimit * 60000;
+  const maxAppMs = Math.max(1, ...today.topApps.map(app => app.ms));
 
   const saveControls = async (
     controls: Parameters<typeof updateChildControls>[2],
@@ -282,12 +297,108 @@ export function ChildDetailScreen({
             </View>
 
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Last 7 days</Text>
+              <Text style={styles.cardTitle}>Shorts, last 7 days</Text>
               <WeekChart days={history} />
+            </View>
+
+            <View style={styles.card} testID="detail-screen-time">
+              <Text style={styles.cardTitle}>Screen time</Text>
+              {child.usageAccessOn === false ? (
+                <Text style={styles.body}>
+                  {`Screen time is not measured yet. Turn on "Allow screen time" in the SensoryGuard app on ${child.name}'s phone.`}
+                </Text>
+              ) : (
+                <>
+                  <Text style={styles.bigNumber} testID="detail-screen-today">
+                    {formatDuration(today.screenTimeMs)}
+                  </Text>
+                  <Text style={styles.caption} testID="detail-screen-limit">
+                    {child.screenTimeLimit > 0
+                      ? today.screenTimeMs >= screenLimitMs
+                        ? `Daily limit of ${formatLimit(
+                            child.screenTimeLimit,
+                          )} reached. Apps are covered until midnight, except calls and messages.`
+                        : `${formatDuration(
+                            screenLimitMs - today.screenTimeMs,
+                          )} left of ${formatLimit(
+                            child.screenTimeLimit,
+                          )} today.`
+                      : 'No daily limit.'}
+                  </Text>
+
+                  {today.topApps.length > 0 ? (
+                    <View style={styles.apps} testID="detail-top-apps">
+                      {today.topApps.slice(0, 5).map(app => (
+                        <View
+                          key={app.packageName}
+                          style={styles.appRow}
+                          testID={`app-${app.packageName}`}
+                        >
+                          <View style={styles.appText}>
+                            <Text style={styles.appName} numberOfLines={1}>
+                              {app.name}
+                            </Text>
+                            <View style={styles.appTrack}>
+                              <View
+                                style={[
+                                  styles.appBar,
+                                  { width: `${(app.ms / maxAppMs) * 100}%` },
+                                ]}
+                              />
+                            </View>
+                          </View>
+                          <Text style={styles.appTime}>
+                            {formatDuration(app.ms)}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+
+                  <View style={styles.divider} />
+                  <ScreenTimeChart days={history} />
+                </>
+              )}
             </View>
 
             <View style={styles.card} testID="detail-controls">
               <Text style={styles.cardTitle}>Controls</Text>
+
+              <Text style={styles.label}>Daily screen time limit</Text>
+              <Text style={styles.caption}>
+                When it is used up, apps are covered until midnight. Calls,
+                messages and Settings always stay open.
+              </Text>
+              <View style={styles.chips}>
+                {screenLimitOptions.map(option => {
+                  const selected = option === child.screenTimeLimit;
+                  return (
+                    <Pressable
+                      key={option}
+                      testID={`screen-limit-${option}`}
+                      onPress={() =>
+                        selected
+                          ? undefined
+                          : saveControls({ screenTimeLimit: option })
+                      }
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                      style={[styles.chip, selected && styles.chipSelected]}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          selected && styles.chipTextSelected,
+                        ]}
+                      >
+                        {formatLimit(option)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.divider} />
 
               <Text style={styles.label}>Daily Shorts limit</Text>
               <Text style={styles.caption}>
@@ -342,8 +453,8 @@ export function ChildDetailScreen({
                 />
               </View>
               <Text style={[styles.caption, styles.controlsNote]}>
-                Changes reach the phone the next time it opens YouTube Shorts,
-                or within 5 minutes.
+                Changes reach the phone within 5 minutes, or straight away when
+                it opens YouTube Shorts.
               </Text>
             </View>
 
@@ -360,6 +471,11 @@ export function ChildDetailScreen({
                 label="Protection"
                 value={onOff(child.protectionOn)}
                 testID="detail-protection"
+              />
+              <InfoRow
+                label="Screen time"
+                value={onOff(child.usageAccessOn)}
+                testID="detail-usage-access"
               />
               <InfoRow
                 label="Uninstall protection"
@@ -543,6 +659,44 @@ const styles = StyleSheet.create({
   statLabel: {
     ...typography.caption,
     marginTop: 2,
+  },
+  bigNumber: {
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  apps: {
+    marginTop: spacing.md,
+    gap: spacing.sm + 2,
+  },
+  appRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  appText: {
+    flex: 1,
+    marginRight: spacing.md,
+  },
+  appName: {
+    ...typography.label,
+    fontSize: 15,
+  },
+  appTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.surface,
+    marginTop: spacing.xs,
+    overflow: 'hidden',
+  },
+  appBar: {
+    height: '100%',
+    borderRadius: 3,
+    backgroundColor: colors.primary,
+  },
+  appTime: {
+    ...typography.caption,
+    color: colors.textSecondary,
   },
   chips: {
     flexDirection: 'row',

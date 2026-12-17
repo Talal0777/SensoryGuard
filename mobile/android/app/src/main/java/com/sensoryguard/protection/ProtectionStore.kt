@@ -9,7 +9,7 @@ import org.json.JSONObject
  * Small persistent state shared by the protection service, the device admin
  * receiver and the JavaScript bridge:
  *   - which child this phone is linked to
- *   - the parent's controls (demo mode, daily Shorts limit)
+ *   - the parent's controls (demo mode, daily Shorts and screen time limits)
  *   - today's Shorts counts on this phone
  *   - daily counts not yet sent to the parent
  */
@@ -46,7 +46,9 @@ object ProtectionStore {
         .putInt(KEY_REPORTED_ON, REPORTED_UNKNOWN)
         .putBoolean(KEY_DEMO_MODE, false)
         .putInt(KEY_DAILY_LIMIT, 0)
+        .putInt(KEY_SCREEN_TIME_LIMIT, 0)
         .putLong(KEY_SETTINGS_AT, 0L)
+        .remove(KEY_SCREEN_TIME_DAY)
         .remove(KEY_PENDING)
         .apply()
   }
@@ -71,14 +73,24 @@ object ProtectionStore {
   /** Shorts allowed per day; 0 means no limit. */
   fun dailyLimit(context: Context): Int = prefs(context).getInt(KEY_DAILY_LIMIT, 0)
 
+  /** Screen time allowed per day, in minutes; 0 means no limit. */
+  fun screenTimeLimitMinutes(context: Context): Int =
+      prefs(context).getInt(KEY_SCREEN_TIME_LIMIT, 0)
+
   /** When the controls were last read from Firebase (ms since epoch), 0 if never. */
   fun settingsFetchedAtMs(context: Context): Long = prefs(context).getLong(KEY_SETTINGS_AT, 0L)
 
-  fun setParentSettings(context: Context, demoMode: Boolean, dailyLimit: Int) {
+  fun setParentSettings(
+      context: Context,
+      demoMode: Boolean,
+      dailyLimit: Int,
+      screenTimeLimitMinutes: Int,
+  ) {
     prefs(context)
         .edit()
         .putBoolean(KEY_DEMO_MODE, demoMode)
         .putInt(KEY_DAILY_LIMIT, dailyLimit.coerceIn(0, MAX_DAILY_LIMIT))
+        .putInt(KEY_SCREEN_TIME_LIMIT, screenTimeLimitMinutes.coerceIn(0, MINUTES_PER_DAY))
         .putLong(KEY_SETTINGS_AT, System.currentTimeMillis())
         .apply()
   }
@@ -129,6 +141,14 @@ object ProtectionStore {
     prefs(context).edit().putString(KEY_DEBUG, info).apply()
   }
 
+  /** The last day whose screen time was sent to the parent, or null. */
+  fun screenTimeReportedDay(context: Context): String? =
+      prefs(context).getString(KEY_SCREEN_TIME_DAY, null)
+
+  fun setScreenTimeReportedDay(context: Context, day: String) {
+    prefs(context).edit().putString(KEY_SCREEN_TIME_DAY, day).apply()
+  }
+
   // ------------------------------------------------- counts not yet uploaded
 
   /** Counts waiting to be sent, per day: day -> (seen, hidden). */
@@ -169,6 +189,8 @@ object ProtectionStore {
   private const val KEY_REPORTED_ON = "reportedProtection"
   private const val KEY_DEMO_MODE = "demoMode"
   private const val KEY_DAILY_LIMIT = "dailyLimit"
+  private const val KEY_SCREEN_TIME_LIMIT = "screenTimeLimit"
+  private const val KEY_SCREEN_TIME_DAY = "screenTimeReportedDay"
   private const val KEY_SETTINGS_AT = "settingsFetchedAt"
   private const val KEY_COUNT_DAY = "countDay"
   private const val KEY_SEEN_TODAY = "seenToday"
@@ -179,4 +201,5 @@ object ProtectionStore {
   private const val REPORTED_UNKNOWN = -1
   private const val MAX_PENDING_DAYS = 31
   const val MAX_DAILY_LIMIT = 1000
+  const val MINUTES_PER_DAY = 1440
 }
