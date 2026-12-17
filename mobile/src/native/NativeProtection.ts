@@ -10,6 +10,12 @@ export type ProtectionStatus = {
   accessibilityEnabled: boolean;
   /** SensoryGuard is a device admin app, so it cannot simply be uninstalled. */
   uninstallProtectionEnabled: boolean;
+  /** "Usage access" is on, so SensoryGuard can measure screen time. */
+  usageAccessEnabled: boolean;
+  /** Screen time on this phone today, in ms. */
+  screenTimeTodayMs: number;
+  /** Screen time allowed per day, set by the parent, in minutes; 0 = no limit. */
+  screenTimeLimitMinutes: number;
   /** The parent turned on demo mode: every Short is covered. */
   demoMode: boolean;
   /** Shorts allowed per day, set by the parent; 0 means no limit. */
@@ -28,6 +34,8 @@ export interface Spec extends TurboModule {
   getStatus(): Promise<ProtectionStatus>;
   openAccessibilitySettings(): void;
   openAppSettings(): void;
+  /** Opens Android's "Usage access" settings, to measure screen time. */
+  openUsageAccessSettings(): void;
   /** Opens Android's screen to switch on uninstall protection. */
   enableUninstallProtection(): void;
   /**

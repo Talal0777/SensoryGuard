@@ -23,6 +23,9 @@ class ProtectionModule(reactContext: ReactApplicationContext) :
         Arguments.createMap().apply {
           putBoolean("accessibilityEnabled", isAccessibilityEnabled(context))
           putBoolean("uninstallProtectionEnabled", UninstallGuard.isActive(context))
+          putBoolean("usageAccessEnabled", ScreenTime.hasAccess(context))
+          putDouble("screenTimeTodayMs", ScreenTime.todayTotalMs(context).toDouble())
+          putInt("screenTimeLimitMinutes", ProtectionStore.screenTimeLimitMinutes(context))
           putBoolean("demoMode", ProtectionStore.isDemoMode(context))
           putInt("dailyLimit", ProtectionStore.dailyLimit(context))
           putInt("seenToday", seenToday)
@@ -44,6 +47,10 @@ class ProtectionModule(reactContext: ReactApplicationContext) :
             Uri.fromParts("package", reactApplicationContext.packageName, null),
         ),
     )
+  }
+
+  override fun openUsageAccessSettings() {
+    startSettings(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
   }
 
   override fun enableUninstallProtection() {

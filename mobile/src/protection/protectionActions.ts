@@ -5,6 +5,7 @@ export const protectionActions = {
   openAccessibilitySettings: () =>
     NativeProtection?.openAccessibilitySettings(),
   openAppSettings: () => NativeProtection?.openAppSettings(),
+  openUsageAccessSettings: () => NativeProtection?.openUsageAccessSettings(),
   enableUninstallProtection: () =>
     NativeProtection?.enableUninstallProtection(),
 };
