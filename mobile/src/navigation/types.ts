@@ -14,6 +14,8 @@ export type RootStackParamList = {
   ParentHome: undefined;
   /** Without params: add a new child. With params: new code for that child. */
   AddChild: { childId: string; childName: string } | undefined;
+  ChildDetail: { childId: string };
+  Settings: undefined;
   ChildHome: { scannedCode?: string } | undefined;
   ScanCode: undefined;
 };
