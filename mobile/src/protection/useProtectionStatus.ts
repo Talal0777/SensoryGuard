@@ -5,7 +5,7 @@ import NativeProtection, {
 } from '../native/NativeProtection';
 
 /** How often the screen re-reads the status while it is open. */
-export const STATUS_POLL_MS = 2000;
+export const STATUS_POLL_MS = 1000;
 
 type State = {
   /** False where the native module is missing (not Android). */
