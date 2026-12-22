@@ -72,7 +72,7 @@ export function ChildDetailScreen({
   const { childId } = route.params;
   const { profile } = useAuth();
   const parentUid = profile?.uid;
-  const nowMs = useNow(30 * 1000);
+  const nowMs = useNow(15 * 1000);
 
   const [child, setChild] = useState<ChildRecord | null | undefined>(undefined);
   const [loadError, setLoadError] = useState(false);

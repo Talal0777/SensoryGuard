@@ -58,8 +58,8 @@ export function ParentHomeScreen({
   const { profile } = useAuth();
   const { resetRole } = useRole();
   const { children, loading, error } = useChildren(profile?.uid);
-  // Refresh "Online" / "Last seen" labels every 30 seconds.
-  const nowMs = useNow(30 * 1000);
+  // Refresh "Online" / "Last seen" labels every 15 seconds.
+  const nowMs = useNow(15 * 1000);
 
   const firstName = profile?.displayName?.trim().split(/\s+/)[0];
 

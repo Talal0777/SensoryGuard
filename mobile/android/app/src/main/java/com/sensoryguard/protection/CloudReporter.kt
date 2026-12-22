@@ -34,7 +34,11 @@ import org.json.JSONObject
  * lost while the phone is offline.
  */
 object CloudReporter {
-  const val HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000L
+  /** How often the phone tells the parent it is online (same as the app). */
+  const val HEARTBEAT_INTERVAL_MS = 60 * 1000L
+
+  /** Controls and screen time are synced less often, to save data and battery. */
+  private const val FULL_SYNC_INTERVAL_MS = 5 * 60 * 1000L
 
   /** The parent's controls are read again when they are older than this. */
   private const val SETTINGS_MAX_AGE_MS = 60 * 1000L
@@ -48,6 +52,7 @@ object CloudReporter {
   private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
   @Volatile private var lastHeartbeatAt = 0L
+  @Volatile private var lastFullSyncAt = 0L
 
   /** Sends a heartbeat now (in the background). */
   fun heartbeat(context: Context) {
@@ -134,9 +139,19 @@ object CloudReporter {
     if (commit(context, write)) {
       ProtectionStore.setReportedProtection(context, on)
     }
-    fetchSettings(context)
     sendPendingCounts(context)
-    sendScreenTime(context)
+
+    val now = SystemClock.elapsedRealtime()
+    if (lastFullSyncAt == 0L || now - lastFullSyncAt >= FULL_SYNC_INTERVAL_MS) {
+      lastFullSyncAt = now
+      fetchSettings(context)
+      sendScreenTime(context)
+    }
+  }
+
+  /** The next heartbeat also syncs the controls and screen time. */
+  fun syncFullyNextTime() {
+    lastFullSyncAt = 0L
   }
 
   /** Reads demo mode and the daily limit that the parent set for this phone. */
