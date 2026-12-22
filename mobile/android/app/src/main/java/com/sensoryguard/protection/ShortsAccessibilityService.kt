@@ -44,6 +44,18 @@ class ShortsAccessibilityService : AccessibilityService() {
   private var cover: Cover? = null
   private var inShorts = false
   private var lastTreeCheckAt = 0L
+  /** Checks in a row that did not find the Shorts player. */
+  private var shortsMissing = 0
+
+  /**
+   * Another app's window appeared. It may be only a pop-up over YouTube, so
+   * the child has left Shorts only if YouTube is no longer in front.
+   */
+  private val confirmLeftYouTube =
+      Runnable {
+        val front = rootInActiveWindow?.packageName?.toString()
+        if (front != null && front != YOUTUBE_PACKAGE) leaveShorts()
+      }
 
   /** Decides when a new Short starts (see [ShortCounter]). */
   private val counter = ShortCounter()
@@ -93,10 +105,12 @@ class ShortsAccessibilityService : AccessibilityService() {
     handler.removeCallbacks(screenTimeLoop)
     heartbeatLoop.run()
     handler.postDelayed(screenTimeLoop, SCREEN_TIME_CHECK_MS)
+    CloudReporter.onSettingsChanged = ::onParentSettingsChanged
   }
 
   /** Called when protection is switched off in Accessibility settings. */
   override fun onUnbind(intent: Intent?): Boolean {
+    CloudReporter.onSettingsChanged = null
     handler.removeCallbacks(heartbeatLoop)
     handler.removeCallbacks(screenTimeLoop)
     // The settings change may take a moment to be visible: report after it.
@@ -105,6 +119,7 @@ class ShortsAccessibilityService : AccessibilityService() {
   }
 
   override fun onDestroy() {
+    CloudReporter.onSettingsChanged = null
     if (::overlay.isInitialized) overlay.hide()
     handler.removeCallbacksAndMessages(null)
     super.onDestroy()
@@ -125,11 +140,13 @@ class ShortsAccessibilityService : AccessibilityService() {
     if (cover == Cover.SCREEN_TIME) return
 
     if (pkg != YOUTUBE_PACKAGE) {
-      // Another app came to the front: leave Shorts and remove the cover.
-      if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+      // Another app's window: leave Shorts if it really took YouTube's place.
+      if (inShorts &&
+          event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
           pkg != packageName &&
           pkg !in IGNORED_PACKAGES) {
-        leaveShorts()
+        handler.removeCallbacks(confirmLeftYouTube)
+        handler.postDelayed(confirmLeftYouTube, LEAVE_CONFIRM_DELAY_MS)
       }
       return
     }
@@ -253,9 +270,11 @@ class ShortsAccessibilityService : AccessibilityService() {
     lastTreeCheckAt = now
 
     val root = rootInActiveWindow ?: return
+    if (root.packageName?.toString() != YOUTUBE_PACKAGE) return
     val visible = SHORTS_VIEW_IDS.any { id ->
       root.findAccessibilityNodeInfosByViewId("$YOUTUBE_PACKAGE:id/$id").isNotEmpty()
     }
+    shortsMissing = if (visible) 0 else shortsMissing + 1
     if (visible && !inShorts) {
       inShorts = true
       counter.startSession()
@@ -265,7 +284,9 @@ class ShortsAccessibilityService : AccessibilityService() {
       // The first Short starts when Shorts opens: count it once it is drawn.
       handler.postDelayed(checkAfterSwipe, SETTLE_DELAY_MS)
       handler.postDelayed(countWithoutSignature, OPEN_FALLBACK_DELAY_MS)
-    } else if (!visible && inShorts) {
+    } else if (!visible && inShorts && shortsMissing >= MISSES_TO_LEAVE) {
+      // YouTube redraws the player between Shorts and for ads, so one miss
+      // is not enough: the player must be gone for two checks in a row.
       ProtectionStore.setDebugInfo(this, "Shorts player closed")
       leaveShorts()
     }
@@ -343,19 +364,40 @@ class ShortsAccessibilityService : AccessibilityService() {
     return if (cleaned.length < MIN_TEXT_LENGTH) null else cleaned.take(MAX_TEXT_LENGTH)
   }
 
+  /**
+   * The parent changed a control while the child is in Shorts: cover the
+   * Short on screen now if it should be covered, rather than waiting for the
+   * next one.
+   */
+  private fun onParentSettingsChanged() {
+    if (!inShorts || cover != null) return
+    val day = CloudReporter.today()
+    val (seenToday, _) = ProtectionStore.todayCounts(this, day)
+    val content = coverFor(seenToday) ?: return
+    showCover(Cover.SHORT, content)
+    if (overlay.isShowing) {
+      ProtectionStore.recordHidden(this, day)
+      CloudReporter.recordHidden(this)
+    }
+  }
+
+  /** The cover for the Short numbered [seenToday] today, or null to show it. */
+  private fun coverFor(seenToday: Int): OverlayController.Content? {
+    val limit = ProtectionStore.dailyLimit(this)
+    return when {
+      limit in 1 until seenToday -> limitReachedCover(limit)
+      ProtectionStore.isDemoMode(this) -> hiddenShortCover()
+      else -> null
+    }
+  }
+
   /** A new Short is on screen: count it and apply the parent's controls. */
   private fun countNewShort() {
     if (cover != null) return
 
     val day = CloudReporter.today()
     val seenToday = ProtectionStore.recordShort(this, day)
-    val limit = ProtectionStore.dailyLimit(this)
-    val content =
-        when {
-          limit in 1 until seenToday -> limitReachedCover(limit)
-          ProtectionStore.isDemoMode(this) -> hiddenShortCover()
-          else -> null
-        }
+    val content = coverFor(seenToday)
     if (content != null) showCover(Cover.SHORT, content)
     val hidden = content != null && overlay.isShowing
     if (hidden) ProtectionStore.recordHidden(this, day)
@@ -382,6 +424,8 @@ class ShortsAccessibilityService : AccessibilityService() {
 
   private fun leaveShorts() {
     inShorts = false
+    shortsMissing = 0
+    handler.removeCallbacks(confirmLeftYouTube)
     handler.removeCallbacks(checkAfterSwipe)
     handler.removeCallbacks(checkAfterSwipeAgain)
     handler.removeCallbacks(checkAfterChange)
@@ -451,6 +495,8 @@ class ShortsAccessibilityService : AccessibilityService() {
         setOf("com.android.systemui", "com.google.android.inputmethod.latin")
 
     private const val TREE_CHECK_INTERVAL_MS = 500L
+    private const val MISSES_TO_LEAVE = 2
+    private const val LEAVE_CONFIRM_DELAY_MS = 400L
 
     // Counting Shorts.
     private const val SETTLE_DELAY_MS = 350L
