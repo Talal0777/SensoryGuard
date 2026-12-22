@@ -453,8 +453,7 @@ export function ChildDetailScreen({
                 />
               </View>
               <Text style={[styles.caption, styles.controlsNote]}>
-                Changes reach the phone within 5 minutes, or straight away when
-                it opens YouTube Shorts.
+                Changes reach the phone within a minute.
               </Text>
             </View>
 
