@@ -1,6 +1,8 @@
 package com.sensoryguard.protection
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
@@ -34,10 +36,14 @@ import org.json.JSONObject
  * lost while the phone is offline.
  */
 object CloudReporter {
-  const val HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000L
+  /** How often the phone tells the parent it is online (same as the app). */
+  const val HEARTBEAT_INTERVAL_MS = 60 * 1000L
 
-  /** The parent's controls are read again when they are older than this. */
-  private const val SETTINGS_MAX_AGE_MS = 60 * 1000L
+  /** Screen time is synced less often, to save data and battery. */
+  private const val FULL_SYNC_INTERVAL_MS = 5 * 60 * 1000L
+
+  /** On opening Shorts, the parent's controls are read again if older than this. */
+  private const val SETTINGS_MAX_AGE_MS = 15 * 1000L
 
   private const val TIMEOUT_MS = 15_000
   private const val HTTP_FORBIDDEN = 403
@@ -48,6 +54,15 @@ object CloudReporter {
   private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
   @Volatile private var lastHeartbeatAt = 0L
+  @Volatile private var lastFullSyncAt = 0L
+
+  private val mainThread = Handler(Looper.getMainLooper())
+
+  /**
+   * Called on the main thread when the parent's controls change (set by the
+   * protection service, so a change applies to the Short on screen at once).
+   */
+  @Volatile var onSettingsChanged: (() -> Unit)? = null
 
   /** Sends a heartbeat now (in the background). */
   fun heartbeat(context: Context) {
@@ -74,13 +89,21 @@ object CloudReporter {
     }
   }
 
-  /** Reads the parent's controls again if they are more than a minute old. */
+  /** Reads the parent's controls again if they are more than 15 seconds old. */
   fun refreshSettingsIfStale(context: Context) {
     val app = context.applicationContext
     val age = System.currentTimeMillis() - ProtectionStore.settingsFetchedAtMs(app)
     if (age < 0 || age >= SETTINGS_MAX_AGE_MS) {
       executor.execute { runSafely { fetchSettings(app) } }
     }
+  }
+
+  /** Records that the Short already counted was covered, and tries to send it. */
+  fun recordHidden(context: Context) {
+    val app = context.applicationContext
+    if (ProtectionStore.link(app) == null) return
+    ProtectionStore.addPending(app, today(), 0, 1)
+    executor.execute { runSafely { sendPendingCounts(app) } }
   }
 
   /** Records one Short for today's report and tries to send it. */
@@ -134,9 +157,21 @@ object CloudReporter {
     if (commit(context, write)) {
       ProtectionStore.setReportedProtection(context, on)
     }
-    fetchSettings(context)
     sendPendingCounts(context)
-    sendScreenTime(context)
+    // The parent's controls are read every minute, so a change reaches the
+    // phone within a minute even while the child keeps watching.
+    fetchSettings(context)
+
+    val now = SystemClock.elapsedRealtime()
+    if (lastFullSyncAt == 0L || now - lastFullSyncAt >= FULL_SYNC_INTERVAL_MS) {
+      lastFullSyncAt = now
+      sendScreenTime(context)
+    }
+  }
+
+  /** The next heartbeat also syncs the controls and screen time. */
+  fun syncFullyNextTime() {
+    lastFullSyncAt = 0L
   }
 
   /** Reads demo mode and the daily limit that the parent set for this phone. */
@@ -172,7 +207,12 @@ object CloudReporter {
       val screenTimeLimit = intField(fields, "screenTimeLimit")
       // The link may have changed while the request was running.
       if (ProtectionStore.link(context) == link) {
+        val changed =
+            demoMode != ProtectionStore.isDemoMode(context) ||
+                dailyLimit != ProtectionStore.dailyLimit(context) ||
+                screenTimeLimit != ProtectionStore.screenTimeLimitMinutes(context)
         ProtectionStore.setParentSettings(context, demoMode, dailyLimit, screenTimeLimit)
+        if (changed) mainThread.post { onSettingsChanged?.invoke() }
       }
     } catch (ignored: JSONException) {
       // Unexpected reply: keep the controls we have.

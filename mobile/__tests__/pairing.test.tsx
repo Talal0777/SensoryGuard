@@ -397,11 +397,15 @@ describe('parent: online status', () => {
     );
   });
 
-  test('goes Offline by itself when the phone stops reporting', async () => {
+  test('goes Offline by itself within 4 minutes when the phone stops reporting', async () => {
     await seedLinkedChild(0);
     expect(await screen.findByText('Online')).toBeOnTheScreen();
     await act(async () => {
-      jest.advanceTimersByTime(20 * 60 * 1000);
+      jest.advanceTimersByTime(2 * 60 * 1000);
+    });
+    expect(screen.getByText('Online')).toBeOnTheScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(2 * 60 * 1000);
     });
     expect(screen.getByText('Offline')).toBeOnTheScreen();
   });

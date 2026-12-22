@@ -1,9 +1,12 @@
 import type { ChildRecord } from './types';
 
 /** How often a linked phone reports that it is active. */
-export const HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
+export const HEARTBEAT_INTERVAL_MS = 60 * 1000;
 
-/** A phone counts as online if it reported within this window. */
+/**
+ * A phone counts as online if it reported within this window: two missed
+ * heartbeats plus a margin for a slow network.
+ */
 export const ONLINE_WINDOW_MS = 2 * HEARTBEAT_INTERVAL_MS + 60 * 1000;
 
 export type Presence =

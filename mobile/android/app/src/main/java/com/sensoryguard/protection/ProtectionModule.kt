@@ -72,6 +72,8 @@ class ProtectionModule(reactContext: ReactApplicationContext) :
   }
 
   override fun sendHeartbeat() {
+    // The app was opened: bring everything up to date straight away.
+    CloudReporter.syncFullyNextTime()
     CloudReporter.heartbeat(reactApplicationContext)
   }
 

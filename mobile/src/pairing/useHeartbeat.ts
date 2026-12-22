@@ -11,7 +11,7 @@ import type { DeviceLink } from './types';
  * On Android the protection service reports by itself in the background
  * ("last seen", whether protection is on, daily Shorts counts). This hook
  * tells it which child the phone is linked to, and also reports while the
- * app is open: right away, every few minutes and when the app comes back to
+ * app is open: right away, every minute and when the app comes back to
  * the foreground.
  *
  * `link` is the phone's link, `null` once it is unlinked, or `undefined`

@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.sensoryguard.BuildConfig
 
 /**
  * SensoryGuard's protection service.
@@ -21,8 +22,13 @@ import android.view.accessibility.AccessibilityNodeInfo
  *   messages, Settings and SensoryGuard always stay usable.
  * - Reports to the parent (see [CloudReporter]).
  *
- * Shorts are recognised by YouTube's view ids ("reel_…"). YouTube can rename
- * these in an update, so the ids are kept in one list below.
+ * The Shorts player is recognised by YouTube's view ids ("reel_…"). YouTube
+ * can rename these in an update, so the ids are kept in lists below.
+ *
+ * Counting Shorts: each Short is recognised by what it shows (the channel's
+ * @name, the title, the music). A Short is counted when a different one is
+ * on screen after a swipe. Fast swipes each count once; a swipe that snaps
+ * back to the same Short, opening comments or liking a Short do not count.
  */
 class ShortsAccessibilityService : AccessibilityService() {
 
@@ -37,8 +43,42 @@ class ShortsAccessibilityService : AccessibilityService() {
 
   private var cover: Cover? = null
   private var inShorts = false
-  private var lastShortAt = 0L
   private var lastTreeCheckAt = 0L
+  /** Checks in a row that did not find the Shorts player. */
+  private var shortsMissing = 0
+
+  /**
+   * Another app's window appeared. It may be only a pop-up over YouTube, so
+   * the child has left Shorts only if YouTube is no longer in front.
+   */
+  private val confirmLeftYouTube =
+      Runnable {
+        val front = rootInActiveWindow?.packageName?.toString()
+        if (front != null && front != YOUTUBE_PACKAGE) leaveShorts()
+      }
+
+  /** Decides when a new Short starts (see [ShortCounter]). */
+  private val counter = ShortCounter()
+
+  /** Looks at the Short on screen once a swipe has settled. */
+  private val checkAfterSwipe = Runnable { checkCurrentShort() }
+  /** A second look, for phones that are slow to draw the new Short. */
+  private val checkAfterSwipeAgain = Runnable { checkCurrentShort() }
+  /** Looks at the Short on screen when YouTube redraws (throttled). */
+  private var changeCheckPending = false
+  private val checkAfterChange =
+      Runnable {
+        changeCheckPending = false
+        checkCurrentShort()
+      }
+  /** If Shorts cannot be recognised on this phone, counts each swipe instead. */
+  private val countWithoutSignature =
+      Runnable {
+        if (inShorts && cover == null &&
+            counter.onSwipeWithoutSignature(SystemClock.elapsedRealtime())) {
+          countNewShort()
+        }
+      }
 
   /** Tells the parent every few minutes that protection is running. */
   private val heartbeatLoop =
@@ -65,10 +105,12 @@ class ShortsAccessibilityService : AccessibilityService() {
     handler.removeCallbacks(screenTimeLoop)
     heartbeatLoop.run()
     handler.postDelayed(screenTimeLoop, SCREEN_TIME_CHECK_MS)
+    CloudReporter.onSettingsChanged = ::onParentSettingsChanged
   }
 
   /** Called when protection is switched off in Accessibility settings. */
   override fun onUnbind(intent: Intent?): Boolean {
+    CloudReporter.onSettingsChanged = null
     handler.removeCallbacks(heartbeatLoop)
     handler.removeCallbacks(screenTimeLoop)
     // The settings change may take a moment to be visible: report after it.
@@ -77,6 +119,7 @@ class ShortsAccessibilityService : AccessibilityService() {
   }
 
   override fun onDestroy() {
+    CloudReporter.onSettingsChanged = null
     if (::overlay.isInitialized) overlay.hide()
     handler.removeCallbacksAndMessages(null)
     super.onDestroy()
@@ -97,11 +140,13 @@ class ShortsAccessibilityService : AccessibilityService() {
     if (cover == Cover.SCREEN_TIME) return
 
     if (pkg != YOUTUBE_PACKAGE) {
-      // Another app came to the front: leave Shorts and remove the cover.
-      if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+      // Another app's window: leave Shorts if it really took YouTube's place.
+      if (inShorts &&
+          event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
           pkg != packageName &&
           pkg !in IGNORED_PACKAGES) {
-        leaveShorts()
+        handler.removeCallbacks(confirmLeftYouTube)
+        handler.postDelayed(confirmLeftYouTube, LEAVE_CONFIRM_DELAY_MS)
       }
       return
     }
@@ -109,7 +154,13 @@ class ShortsAccessibilityService : AccessibilityService() {
     when (event.eventType) {
       AccessibilityEvent.TYPE_VIEW_SCROLLED -> onYouTubeScrolled(event)
       AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-      AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> checkShortsVisible(force = false)
+      AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+        checkShortsVisible(force = false)
+        if (inShorts && !changeCheckPending) {
+          changeCheckPending = true
+          handler.postDelayed(checkAfterChange, CHANGE_CHECK_DELAY_MS)
+        }
+      }
     }
   }
 
@@ -174,34 +225,42 @@ class ShortsAccessibilityService : AccessibilityService() {
   // ----------------------------------------------------------------- Shorts
 
   /**
-   * Swiping to the next Short scrolls a full-screen list. Scrolling comments
-   * or the description only moves part of the screen, so it is ignored.
-   * YouTube renames its views between versions, so the size of the scrolled
-   * view is used rather than its name.
+   * Swiping to the next Short scrolls the full-screen Shorts pager. Scrolling
+   * comments or the description only moves part of the screen, so it is
+   * ignored. The Short is looked at once the swipe has settled.
    */
   private fun onYouTubeScrolled(event: AccessibilityEvent) {
     if (!inShorts) checkShortsVisible(force = true)
+    if (!inShorts) return
     val source = event.source
-    val fullScreen = isFullScreen(source)
-    val counts = inShorts && (fullScreen || isShortsList(source))
-    val id = source?.viewIdResourceName?.substringAfter(":id/") ?: "none"
-    val kind = (source?.className ?: event.className)?.toString()?.substringAfterLast('.') ?: "?"
-    ProtectionStore.setDebugInfo(
-        this,
-        "Last scroll: $id ($kind), full screen: ${yesNo(fullScreen)}, " +
-            "in Shorts: ${yesNo(inShorts)}, counted: ${yesNo(counts)}",
-    )
-    if (counts) onNewShort()
+    val pager = isShortsList(source) || isPagerSized(source)
+    if (BuildConfig.DEBUG) {
+      val id = source?.viewIdResourceName?.substringAfter(":id/") ?: "none"
+      ProtectionStore.setDebugInfo(
+          this,
+          "Last scroll: $id, pager: ${yesNo(pager)}, recognised: ${yesNo(counter.recognised)}",
+      )
+    }
+    if (!pager) return
+
+    counter.onSwipe(SystemClock.elapsedRealtime())
+    // One swipe sends many scroll events: look only after the last one.
+    handler.removeCallbacks(checkAfterSwipe)
+    handler.removeCallbacks(checkAfterSwipeAgain)
+    handler.removeCallbacks(countWithoutSignature)
+    handler.postDelayed(checkAfterSwipe, SETTLE_DELAY_MS)
+    handler.postDelayed(checkAfterSwipeAgain, SETTLE_AGAIN_DELAY_MS)
+    if (!counter.recognised) handler.postDelayed(countWithoutSignature, FALLBACK_DELAY_MS)
   }
 
   private fun yesNo(value: Boolean) = if (value) "yes" else "no"
 
   /** True if the view covers most of the screen height (or cannot be measured). */
-  private fun isFullScreen(node: AccessibilityNodeInfo?): Boolean {
+  private fun isPagerSized(node: AccessibilityNodeInfo?): Boolean {
     if (node == null) return true
     val bounds = Rect()
     node.getBoundsInScreen(bounds)
-    return bounds.height() >= resources.displayMetrics.heightPixels * FULL_SCREEN_RATIO
+    return bounds.height() >= resources.displayMetrics.heightPixels * PAGER_HEIGHT_RATIO
   }
 
   /** Looks for the Shorts player in YouTube's screen (at most twice a second). */
@@ -211,16 +270,23 @@ class ShortsAccessibilityService : AccessibilityService() {
     lastTreeCheckAt = now
 
     val root = rootInActiveWindow ?: return
+    if (root.packageName?.toString() != YOUTUBE_PACKAGE) return
     val visible = SHORTS_VIEW_IDS.any { id ->
       root.findAccessibilityNodeInfosByViewId("$YOUTUBE_PACKAGE:id/$id").isNotEmpty()
     }
+    shortsMissing = if (visible) 0 else shortsMissing + 1
     if (visible && !inShorts) {
       inShorts = true
+      counter.startSession()
       ProtectionStore.setDebugInfo(this, "Shorts player opened")
       // Pick up changes the parent made recently.
       CloudReporter.refreshSettingsIfStale(this)
-      onNewShort() // opening Shorts starts the first Short
-    } else if (!visible && inShorts) {
+      // The first Short starts when Shorts opens: count it once it is drawn.
+      handler.postDelayed(checkAfterSwipe, SETTLE_DELAY_MS)
+      handler.postDelayed(countWithoutSignature, OPEN_FALLBACK_DELAY_MS)
+    } else if (!visible && inShorts && shortsMissing >= MISSES_TO_LEAVE) {
+      // YouTube redraws the player between Shorts and for ads, so one miss
+      // is not enough: the player must be gone for two checks in a row.
       ProtectionStore.setDebugInfo(this, "Shorts player closed")
       leaveShorts()
     }
@@ -231,22 +297,107 @@ class ShortsAccessibilityService : AccessibilityService() {
     return SHORTS_LIST_IDS.any { id.endsWith(":id/$it") }
   }
 
-  private fun onNewShort() {
-    val now = SystemClock.elapsedRealtime()
-    // One swipe produces several scroll events; count it once.
-    if (now - lastShortAt < NEW_SHORT_DEBOUNCE_MS) return
+  /**
+   * Counts the Short on screen if it is a different one: the first Short
+   * after Shorts opens, or a new Short after a swipe.
+   */
+  private fun checkCurrentShort() {
+    if (!inShorts || cover != null) return
+    val root = rootInActiveWindow ?: return
+    if (root.packageName?.toString() != YOUTUBE_PACKAGE) return
+    val signature = signatureOf(visibleShortsPage(root) ?: root) ?: return
+    handler.removeCallbacks(countWithoutSignature)
+    if (counter.onScreen(signature, SystemClock.elapsedRealtime())) countNewShort()
+  }
+
+  /** The Shorts page in the middle of the screen, if YouTube names it. */
+  private fun visibleShortsPage(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    val middle = resources.displayMetrics.heightPixels / 2
+    val bounds = Rect()
+    for (id in SHORTS_PAGE_IDS) {
+      for (page in root.findAccessibilityNodeInfosByViewId("$YOUTUBE_PACKAGE:id/$id")) {
+        if (!page.isVisibleToUser) continue
+        page.getBoundsInScreen(bounds)
+        if (middle in bounds.top..bounds.bottom) return page
+      }
+    }
+    return null
+  }
+
+  /**
+   * What a Short shows on screen (channel, title, music), without numbers,
+   * so that a changing like or view count does not make it a "new" Short.
+   * Null if too little can be read.
+   */
+  private fun signatureOf(top: AccessibilityNodeInfo): String? {
+    val parts = sortedSetOf<String>()
+    val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+    queue.add(top to 0)
+    var visited = 0
+    while (queue.isNotEmpty() && visited < MAX_NODES) {
+      val (node, depth) = queue.removeFirst()
+      visited++
+      if (!node.isVisibleToUser) continue
+      val id = node.viewIdResourceName ?: ""
+      if (IGNORED_TEXT_IDS.none { id.contains(it) }) {
+        normalize(node.text)?.let(parts::add)
+        normalize(node.contentDescription)?.let(parts::add)
+      }
+      if (depth < MAX_DEPTH) {
+        for (i in 0 until node.childCount) {
+          node.getChild(i)?.let { queue.add(it to depth + 1) }
+        }
+      }
+    }
+    return if (parts.size < MIN_SIGNATURE_PARTS) null else parts.joinToString("|")
+  }
+
+  /** Lower case, without digits and punctuation; null if too short to help. */
+  private fun normalize(text: CharSequence?): String? {
+    if (text.isNullOrBlank()) return null
+    val cleaned =
+        text.toString()
+            .lowercase()
+            .filter { it.isLetter() || it == ' ' || it == '@' }
+            .trim()
+            .replace(Regex("\\s+"), " ")
+    return if (cleaned.length < MIN_TEXT_LENGTH) null else cleaned.take(MAX_TEXT_LENGTH)
+  }
+
+  /**
+   * The parent changed a control while the child is in Shorts: cover the
+   * Short on screen now if it should be covered, rather than waiting for the
+   * next one.
+   */
+  private fun onParentSettingsChanged() {
+    if (!inShorts || cover != null) return
+    val day = CloudReporter.today()
+    val (seenToday, _) = ProtectionStore.todayCounts(this, day)
+    val content = coverFor(seenToday) ?: return
+    showCover(Cover.SHORT, content)
+    if (overlay.isShowing) {
+      ProtectionStore.recordHidden(this, day)
+      CloudReporter.recordHidden(this)
+    }
+  }
+
+  /** The cover for the Short numbered [seenToday] today, or null to show it. */
+  private fun coverFor(seenToday: Int): OverlayController.Content? {
+    val limit = ProtectionStore.dailyLimit(this)
+    return when {
+      limit in 1 until seenToday -> limitReachedCover(limit)
+      ProtectionStore.isDemoMode(this) -> hiddenShortCover()
+      else -> null
+    }
+  }
+
+  /** A new Short is on screen: count it and apply the parent's controls. */
+  private fun countNewShort() {
     if (cover != null) return
-    lastShortAt = now
 
     val day = CloudReporter.today()
     val seenToday = ProtectionStore.recordShort(this, day)
-    val limit = ProtectionStore.dailyLimit(this)
-    val content =
-        when {
-          limit in 1 until seenToday -> limitReachedCover(limit)
-          ProtectionStore.isDemoMode(this) -> hiddenShortCover()
-          else -> null
-        }
+    val content = coverFor(seenToday)
     if (content != null) showCover(Cover.SHORT, content)
     val hidden = content != null && overlay.isShowing
     if (hidden) ProtectionStore.recordHidden(this, day)
@@ -273,6 +424,13 @@ class ShortsAccessibilityService : AccessibilityService() {
 
   private fun leaveShorts() {
     inShorts = false
+    shortsMissing = 0
+    handler.removeCallbacks(confirmLeftYouTube)
+    handler.removeCallbacks(checkAfterSwipe)
+    handler.removeCallbacks(checkAfterSwipeAgain)
+    handler.removeCallbacks(checkAfterChange)
+    changeCheckPending = false
+    handler.removeCallbacks(countWithoutSignature)
     if (cover == Cover.SHORT) hideCover()
   }
 
@@ -285,7 +443,6 @@ class ShortsAccessibilityService : AccessibilityService() {
   /** Removes the cover and swipes up to the next Short. */
   private fun skipToNextShort() {
     hideCover()
-    lastShortAt = SystemClock.elapsedRealtime() - NEW_SHORT_DEBOUNCE_MS
     if (!inShorts) return
     handler.postDelayed({ swipeUp() }, 150)
   }
@@ -327,17 +484,36 @@ class ShortsAccessibilityService : AccessibilityService() {
     /** The list that scrolls when the child swipes to another Short. */
     private val SHORTS_LIST_IDS = listOf("reel_recycler", "reel_watch_fragment_root")
 
+    /** One Short's page in the pager, holding its channel, title and music. */
+    private val SHORTS_PAGE_IDS = listOf("reel_player_page_container")
+
+    /** Text that changes while a Short plays (captions) is left out. */
+    private val IGNORED_TEXT_IDS = listOf("caption", "subtitle")
+
     /** Window changes from these never mean "the child left YouTube". */
     private val IGNORED_PACKAGES =
         setOf("com.android.systemui", "com.google.android.inputmethod.latin")
 
     private const val TREE_CHECK_INTERVAL_MS = 500L
-    private const val NEW_SHORT_DEBOUNCE_MS = 800L
+    private const val MISSES_TO_LEAVE = 2
+    private const val LEAVE_CONFIRM_DELAY_MS = 400L
+
+    // Counting Shorts.
+    private const val SETTLE_DELAY_MS = 350L
+    private const val SETTLE_AGAIN_DELAY_MS = 900L
+    private const val CHANGE_CHECK_DELAY_MS = 300L
+    private const val FALLBACK_DELAY_MS = 1_000L
+    private const val OPEN_FALLBACK_DELAY_MS = 1_500L
+    private const val MAX_NODES = 400
+    private const val MAX_DEPTH = 30
+    private const val MIN_SIGNATURE_PARTS = 2
+    private const val MIN_TEXT_LENGTH = 3
+    private const val MAX_TEXT_LENGTH = 120
     private const val UNBIND_REPORT_DELAY_MS = 1_500L
     private const val SCREEN_TIME_CHECK_MS = 60_000L
     private const val MINUTE_MS = 60_000L
 
     /** A scrolled view at least this tall (share of the screen) is the Shorts pager. */
-    private const val FULL_SCREEN_RATIO = 0.6f
+    private const val PAGER_HEIGHT_RATIO = 0.75f
   }
 }

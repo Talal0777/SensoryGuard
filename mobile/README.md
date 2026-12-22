@@ -99,6 +99,7 @@ test-utils/                 test helpers (renderApp, fake Firebase controls)
 android/                    native Android project
 └── app/src/main/java/com/sensoryguard/protection/
     ├── ShortsAccessibilityService.kt  notices Shorts, covers them, enforces limits
+    ├── ShortCounter.kt                decides when a new Short starts (counting)
     ├── OverlayController.kt           the black cover
     ├── ScreenTime.kt                  screen time per app from usage events
     ├── CloudReporter.kt               reports to the parent in the background
