@@ -56,6 +56,16 @@ describe('getPresence', () => {
     });
   });
 
+  test('a removed or switched-off phone shows offline within 3 minutes', () => {
+    expect(ONLINE_WINDOW_MS).toBe(3 * MIN);
+    expect(
+      getPresence(child({ lastSeenAtMs: NOW - 2.5 * MIN }), NOW).kind,
+    ).toBe('online');
+    expect(
+      getPresence(child({ lastSeenAtMs: NOW - 3.5 * MIN }), NOW).kind,
+    ).toBe('offline');
+  });
+
   test('linked with no activity recorded yet', () => {
     expect(getPresence(child({}), NOW)).toEqual({ kind: 'connected' });
   });
