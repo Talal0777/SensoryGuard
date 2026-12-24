@@ -101,6 +101,8 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
           <Bullet text="Your name and email, to sign you in." />
           <Bullet text="Each child's name and their phone's model." />
           <Bullet text="How many Shorts each phone watched and hid per day, and when it was last online." />
+          <Bullet text="Each phone's daily screen time, and its most-used apps." />
+          <Bullet text="Whether protection, screen time and uninstall protection are on." />
           <Text style={[styles.body, styles.paragraph]}>
             SensoryGuard does not record videos, messages, passwords or anything
             you type. Deleting your account removes all of this data.
