@@ -120,7 +120,7 @@ export function SettingsScreen({ navigation }: RootScreenProps<'Settings'>) {
           </View>
           <Text style={[styles.body, styles.paragraph]}>
             Real-time protection for children on YouTube Shorts. Final Year
-            Project, Faculty of Computing, Riphah International University.
+            Project.
           </Text>
         </View>
 

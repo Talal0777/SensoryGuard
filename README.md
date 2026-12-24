@@ -1,7 +1,7 @@
 # SensoryGuard
 
 Real-time multimodal safeguard for YouTube Shorts on Android.
-Final Year Project, Faculty of Computing, Riphah International University.
+Final Year Project.
 
 One Android app with two modes:
 
