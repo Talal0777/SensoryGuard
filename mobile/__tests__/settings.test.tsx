@@ -45,6 +45,9 @@ describe('settings', () => {
     expect(screen.getByTestId('privacy-card')).toHaveTextContent(
       /does not record videos, messages, passwords/,
     );
+    expect(screen.getByTestId('privacy-card')).toHaveTextContent(
+      /daily screen time, and its most-used apps/,
+    );
     expect(screen.getByTestId('app-version')).toHaveTextContent(
       `Version ${APP_VERSION}`,
     );

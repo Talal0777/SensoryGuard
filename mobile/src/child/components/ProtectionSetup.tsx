@@ -8,15 +8,21 @@ import {
 import { StatusPill } from '../../shared/components/StatusPill';
 import { useProtectionStatus } from '../../protection/useProtectionStatus';
 import { protectionActions } from '../../protection/protectionActions';
+import type { ConsentStep } from '../../protection/disclosures';
 import type { ProtectionStatus } from '../../native/NativeProtection';
 import { formatDuration, formatLimit } from '../../reports/formatDuration';
 import { colors, radius, spacing, typography } from '../../theme';
+
+type Props = {
+  /** Explains the step and asks for consent, before Android settings open. */
+  onStartStep: (step: ConsentStep) => void;
+};
 
 /**
  * Child mode: guides the three setup steps (protection, screen time and
  * uninstall protection), then shows today's numbers and the parent's controls.
  */
-export function ProtectionSetup() {
+export function ProtectionSetup({ onStartStep }: Props) {
   const { available, status } = useProtectionStatus();
 
   if (!available) {
@@ -46,7 +52,9 @@ export function ProtectionSetup() {
 
   return (
     <>
-      {setupDone ? null : <SetupSteps status={status} />}
+      {setupDone ? null : (
+        <SetupSteps status={status} onStartStep={onStartStep} />
+      )}
       {status.accessibilityEnabled ? <TodayCard status={status} /> : null}
       {__DEV__ && status.debugInfo ? (
         <Text style={styles.debug} testID="protection-debug">
@@ -58,7 +66,10 @@ export function ProtectionSetup() {
 }
 
 /** "Finish setting up": one row per step, with a button for the next one. */
-function SetupSteps({ status }: { status: ProtectionStatus }) {
+function SetupSteps({
+  status,
+  onStartStep,
+}: Props & { status: ProtectionStatus }) {
   const [showHelp, setShowHelp] = useState(false);
   const doneCount =
     Number(status.accessibilityEnabled) +
@@ -87,7 +98,7 @@ function SetupSteps({ status }: { status: ProtectionStatus }) {
         <PrimaryButton
           testID="open-accessibility-button"
           title="Open Accessibility settings"
-          onPress={protectionActions.openAccessibilitySettings}
+          onPress={() => onStartStep('protection')}
           style={styles.button}
         />
       </SetupStep>
@@ -104,7 +115,7 @@ function SetupSteps({ status }: { status: ProtectionStatus }) {
         <PrimaryButton
           testID="open-usage-access-button"
           title="Open Usage access settings"
-          onPress={protectionActions.openUsageAccessSettings}
+          onPress={() => onStartStep('usage')}
           style={styles.button}
         />
       </SetupStep>
@@ -119,7 +130,7 @@ function SetupSteps({ status }: { status: ProtectionStatus }) {
         <PrimaryButton
           testID="enable-uninstall-button"
           title="Turn on uninstall protection"
-          onPress={protectionActions.enableUninstallProtection}
+          onPress={() => onStartStep('uninstall')}
           disabled={!status.accessibilityEnabled}
           style={styles.button}
         />

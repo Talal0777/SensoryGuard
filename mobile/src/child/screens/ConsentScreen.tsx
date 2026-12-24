@@ -1,0 +1,141 @@
+import React from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  PrimaryButton,
+  ScreenContainer,
+  SecondaryButton,
+} from '../../shared/components';
+import { ScreenHeader } from '../../shared/components/ScreenHeader';
+import { disclosures, STORAGE_NOTE } from '../../protection/disclosures';
+import type { RootScreenProps } from '../../navigation/types';
+import { colors, radius, spacing, typography } from '../../theme';
+
+/**
+ * Child mode: explains one setup step and asks for consent. Android settings
+ * open only after "Agree". Going back or "Not now" is never consent.
+ */
+export function ConsentScreen({
+  navigation,
+  route,
+}: RootScreenProps<'Consent'>) {
+  const { title, intro, sections, onAgree } = disclosures[route.params.step];
+
+  const agree = () => {
+    // Ignore a second tap while this screen is closing.
+    if (!navigation.isFocused()) {
+      return;
+    }
+    // Close this screen first, so the steps show when the user comes back.
+    navigation.goBack();
+    onAgree();
+  };
+
+  return (
+    <ScreenContainer padded={false}>
+      <ScrollView contentContainerStyle={styles.content} testID="consent">
+        <ScreenHeader onBack={navigation.goBack} />
+        <Text style={styles.title} accessibilityRole="header">
+          {title}
+        </Text>
+        <View style={styles.parentNote}>
+          <Text style={styles.parentNoteText}>
+            Read this together with your parent or guardian.
+          </Text>
+        </View>
+        <Text style={styles.body}>{intro}</Text>
+
+        {sections.map(({ heading, points }) => (
+          <View key={heading} style={styles.section}>
+            <Text style={styles.heading} accessibilityRole="header">
+              {heading}
+            </Text>
+            {points.map(point => (
+              <View key={point} style={styles.point}>
+                <Text style={styles.dot}>•</Text>
+                <Text style={styles.pointText}>{point}</Text>
+              </View>
+            ))}
+          </View>
+        ))}
+
+        <Text style={styles.storage}>{STORAGE_NOTE}</Text>
+      </ScrollView>
+
+      <View style={styles.actions}>
+        <PrimaryButton
+          testID="consent-agree"
+          title="Agree and continue"
+          onPress={agree}
+        />
+        <SecondaryButton
+          testID="consent-decline"
+          title="Not now"
+          onPress={navigation.goBack}
+          style={styles.decline}
+        />
+      </View>
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
+  },
+  title: {
+    ...typography.title,
+    fontSize: 26,
+  },
+  parentNote: {
+    marginVertical: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
+    backgroundColor: colors.primaryLight,
+  },
+  parentNoteText: {
+    ...typography.label,
+    fontSize: 15,
+  },
+  body: {
+    ...typography.body,
+  },
+  section: {
+    marginTop: spacing.lg,
+  },
+  heading: {
+    ...typography.label,
+    fontWeight: '600',
+  },
+  point: {
+    flexDirection: 'row',
+    marginTop: spacing.xs,
+  },
+  dot: {
+    ...typography.body,
+    width: 18,
+    color: colors.primary,
+  },
+  pointText: {
+    ...typography.body,
+    flex: 1,
+  },
+  storage: {
+    ...typography.body,
+    fontSize: 15,
+    marginTop: spacing.lg,
+  },
+  actions: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.background,
+  },
+  decline: {
+    marginTop: spacing.sm,
+  },
+});

@@ -17,6 +17,7 @@ import { AddChildScreen } from '../parent/screens/AddChildScreen';
 import { ChildDetailScreen } from '../parent/screens/ChildDetailScreen';
 import { SettingsScreen } from '../parent/screens/SettingsScreen';
 import { ChildHomeScreen } from '../child/screens/ChildHomeScreen';
+import { ConsentScreen } from '../child/screens/ConsentScreen';
 import { ScanCodeScreen } from '../child/screens/ScanCodeScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -34,7 +35,7 @@ function useMinimumDelay(ms: number): boolean {
  * Shows only the screens that make sense right now:
  *   loading            → Splash
  *   no role chosen     → RoleSelect
- *   child              → ChildHome, ScanCode (phone signs in anonymously)
+ *   child              → ChildHome, ScanCode, Consent (phone signs in anonymously)
  *   parent, logged out → Login, SignUp, ForgotPassword
  *   parent, logged in  → ParentHome, AddChild, ChildDetail, Settings
  * Changing the role or logging in/out switches the screens automatically.
@@ -67,6 +68,11 @@ export function RootNavigator() {
             name="ScanCode"
             component={ScanCodeScreen}
             options={{ animation: 'slide_from_bottom' }}
+          />
+          <Stack.Screen
+            name="Consent"
+            component={ConsentScreen}
+            options={{ animation: 'slide_from_right' }}
           />
         </Stack.Group>
       ) : !parentSignedIn ? (

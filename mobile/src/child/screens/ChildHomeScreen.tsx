@@ -174,12 +174,14 @@ export function ChildHomeScreen({
           <View style={styles.linkedCard}>
             <Text style={styles.linkedTitle}>✓ Linked to your parent</Text>
             <Text style={styles.linkedText}>
-              Your parent can see how many Shorts you watch each day and can set
-              a daily limit.
+              Your parent can see your Shorts and screen time each day, and can
+              set daily limits.
             </Text>
           </View>
 
-          <ProtectionSetup />
+          <ProtectionSetup
+            onStartStep={step => navigation.navigate('Consent', { step })}
+          />
 
           <View style={styles.spacer} />
           {devButton}

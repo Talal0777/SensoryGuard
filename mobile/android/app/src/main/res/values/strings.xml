@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">SensoryGuard</string>
     <string name="accessibility_label">SensoryGuard protection</string>
-    <string name="accessibility_description">Lets SensoryGuard notice YouTube Shorts on this phone and cover them when needed, following the controls your parent set. SensoryGuard does not read your messages or passwords.</string>
+    <string name="accessibility_description">Lets SensoryGuard notice YouTube Shorts on this phone and cover them when needed, and see which app is open to follow the screen time limit your parent set. SensoryGuard does not read your messages or passwords.</string>
     <string name="uninstall_protection_label">SensoryGuard uninstall protection</string>
     <string name="uninstall_protection_description">Stops SensoryGuard from being removed without your parent knowing. SensoryGuard cannot lock, erase or change anything on this phone.</string>
 </resources>
