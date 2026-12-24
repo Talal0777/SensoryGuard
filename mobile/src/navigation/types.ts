@@ -1,4 +1,5 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { ConsentStep } from '../protection/disclosures';
 
 /**
  * Every screen in the root stack and the params it accepts.
@@ -18,6 +19,8 @@ export type RootStackParamList = {
   Settings: undefined;
   ChildHome: { scannedCode?: string } | undefined;
   ScanCode: undefined;
+  /** Explains one setup step and asks for consent before settings open. */
+  Consent: { step: ConsentStep };
 };
 
 export type RootScreenProps<T extends keyof RootStackParamList> =
