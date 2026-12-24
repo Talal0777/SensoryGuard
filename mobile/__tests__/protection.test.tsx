@@ -56,12 +56,34 @@ describe('setup: protection off', () => {
     expect(screen.queryByTestId('protection-on')).toBeNull();
   });
 
-  test('opens Android Accessibility settings', async () => {
+  test('explains protection and opens Accessibility settings only after Agree', async () => {
     await fireEvent.press(
       await screen.findByTestId('open-accessibility-button'),
     );
+    expect(await screen.findByTestId('consent')).toHaveTextContent(
+      /AccessibilityService API.*even when SensoryGuard is closed.*Which app is open/,
+    );
+    expect(nativeProtection.openAccessibilitySettings).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByTestId('consent-agree'));
     expect(nativeProtection.openAccessibilitySettings).toHaveBeenCalledTimes(1);
   });
+
+  test.each(['consent-decline', 'header-back'])(
+    'leaving with %s is not consent, and the step can be tried again',
+    async button => {
+      await fireEvent.press(
+        await screen.findByTestId('open-accessibility-button'),
+      );
+      await fireEvent.press(await screen.findByTestId(button));
+      expect(await screen.findByTestId('protection-setup')).toBeOnTheScreen();
+      expect(screen.queryByTestId('consent')).toBeNull();
+      expect(nativeProtection.openAccessibilitySettings).not.toHaveBeenCalled();
+
+      await fireEvent.press(screen.getByTestId('open-accessibility-button'));
+      expect(await screen.findByTestId('consent')).toBeOnTheScreen();
+    },
+  );
 
   test('uninstall protection waits until protection is on', async () => {
     await fireEvent.press(await screen.findByTestId('enable-uninstall-button'));
@@ -75,10 +97,16 @@ describe('setup: protection off', () => {
     expect(nativeProtection.openAppSettings).toHaveBeenCalledTimes(1);
   });
 
-  test('opens Usage access settings for screen time', async () => {
+  test('explains screen time and opens Usage access settings only after Agree', async () => {
     await fireEvent.press(
       await screen.findByTestId('open-usage-access-button'),
     );
+    expect(await screen.findByTestId('consent')).toHaveTextContent(
+      /Usage access.*most-used apps/,
+    );
+    expect(nativeProtection.openUsageAccessSettings).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByTestId('consent-agree'));
     expect(nativeProtection.openUsageAccessSettings).toHaveBeenCalledTimes(1);
   });
 
@@ -93,6 +121,11 @@ describe('setup: protection off', () => {
     expect(screen.getByTestId('protection-on')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByTestId('enable-uninstall-button'));
+    expect(await screen.findByTestId('consent')).toHaveTextContent(
+      /device admin app/,
+    );
+    expect(nativeProtection.enableUninstallProtection).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('consent-agree'));
     expect(nativeProtection.enableUninstallProtection).toHaveBeenCalledTimes(1);
   });
 });

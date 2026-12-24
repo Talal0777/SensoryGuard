@@ -79,14 +79,16 @@ src/
 ├── pairing/                linking a child's phone to a parent, heartbeat, online status
 ├── reports/                daily Shorts counts, screen time and 7-day history
 ├── native/                 interface to the Kotlin protection module
-├── protection/             child mode: protection status and settings shortcuts
+├── protection/             child mode: protection status, settings shortcuts and
+│                           disclosures.ts (what the consent screens say)
 ├── parent/
 │   ├── screens/            ParentHomeScreen, AddChildScreen (QR),
 │   │                       ChildDetailScreen, SettingsScreen
 │   ├── components/         ChildCard, WeekChart, RenameChildModal
 │   └── childAlerts.ts      warnings shown to the parent
 ├── child/
-│   ├── screens/            ChildHomeScreen (link / linked), ScanCodeScreen
+│   ├── screens/            ChildHomeScreen (link / linked), ScanCodeScreen,
+│   │                       ConsentScreen (explains a setup step, asks to agree)
 │   └── components/         ProtectionSetup, QrScanner
 └── shared/
     ├── components/         buttons, TextField, TextLink, FormMessage, Logo, ...
