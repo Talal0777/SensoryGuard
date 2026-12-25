@@ -1,5 +1,21 @@
+import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import type {
+  CompositeScreenProps,
+  NavigatorScreenParams,
+} from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { ConsentStep } from '../protection/disclosures';
+
+/** The parent's bottom tabs. */
+export type ParentTabParamList = {
+  Home: undefined;
+  Reports: undefined;
+  Alerts: undefined;
+  Settings: undefined;
+};
+
+/** Pages opened from Settings. */
+export type InfoPage = 'account' | 'privacy' | 'about';
 
 /**
  * Every screen in the root stack and the params it accepts.
@@ -12,11 +28,15 @@ export type RootStackParamList = {
   Login: undefined;
   SignUp: undefined;
   ForgotPassword: { email?: string } | undefined;
-  ParentHome: undefined;
+  /** Home, Reports, Alerts and Settings, with the tab bar. */
+  ParentTabs: NavigatorScreenParams<ParentTabParamList> | undefined;
   /** Without params: add a new child. With params: new code for that child. */
   AddChild: { childId: string; childName: string } | undefined;
+  /** The child's phone: status, rename, unlink and remove. */
   ChildDetail: { childId: string };
-  Settings: undefined;
+  /** Screen time limit, Shorts limit and demo mode. */
+  Limits: { childId: string };
+  Info: { page: InfoPage };
   ChildHome: { scannedCode?: string } | undefined;
   ScanCode: undefined;
   /** Explains one setup step and asks for consent before settings open. */
@@ -25,3 +45,10 @@ export type RootStackParamList = {
 
 export type RootScreenProps<T extends keyof RootStackParamList> =
   NativeStackScreenProps<RootStackParamList, T>;
+
+/** Props of a tab screen, which can also open the root stack's screens. */
+export type ParentTabScreenProps<T extends keyof ParentTabParamList> =
+  CompositeScreenProps<
+    BottomTabScreenProps<ParentTabParamList, T>,
+    NativeStackScreenProps<RootStackParamList>
+  >;

@@ -6,16 +6,19 @@ import {
   Text,
   View,
 } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import QRCode from 'react-native-qrcode-svg';
 import { useAuth } from '../../auth/AuthProvider';
 import {
   FormMessage,
+  Icon,
+  IconBadge,
   PrimaryButton,
   ScreenContainer,
+  ScreenHeader,
   SecondaryButton,
   TextField,
 } from '../../shared/components';
-import { ScreenHeader } from '../../shared/components/ScreenHeader';
 import { formatCountdown, useNow } from '../../shared/hooks/useNow';
 import { validateName } from '../../auth/validation';
 import {
@@ -28,9 +31,17 @@ import {
 import {
   buildPairingQrValue,
   formatPairingCode,
+  PAIRING_CODE_TTL_MS,
 } from '../../pairing/pairingCode';
 import type { RootScreenProps } from '../../navigation/types';
-import { colors, radius, spacing, typography } from '../../theme';
+import {
+  colors,
+  fonts,
+  radius,
+  shadows,
+  spacing,
+  typography,
+} from '../../theme';
 
 const CREATE_ERROR =
   "Couldn't create a link code. Check your internet connection and try again.";
@@ -118,7 +129,12 @@ export function AddChildScreen({
       <ScreenContainer>
         <View style={styles.center} testID="add-child-linked">
           <View style={styles.successBadge}>
-            <Text style={styles.successTick}>✓</Text>
+            <Icon
+              name="check"
+              size={48}
+              color={colors.success}
+              strokeWidth={2.6}
+            />
           </View>
           <Text style={styles.title}>{`${linked.name}'s phone is linked`}</Text>
           <Text style={[styles.subtitle, styles.centerText]}>
@@ -144,13 +160,15 @@ export function AddChildScreen({
           <Text style={styles.title}>{`Link ${childName}'s phone`}</Text>
 
           <View style={styles.steps}>
-            <Text
-              style={styles.step}
-            >{`1. On ${childName}'s phone, open SensoryGuard.`}</Text>
-            <Text style={styles.step}>2. Choose "I'm a child".</Text>
-            <Text style={styles.step}>
-              3. Scan this QR code, or type the code below.
-            </Text>
+            <Step
+              number={1}
+              text={`On ${childName}'s phone, open SensoryGuard.`}
+            />
+            <Step number={2} text={'Choose "I\'m a child".'} />
+            <Step
+              number={3}
+              text="Scan this QR code, or type the code below."
+            />
           </View>
 
           <View style={[styles.qrCard, expired && styles.qrExpired]}>
@@ -179,7 +197,10 @@ export function AddChildScreen({
             </Text>
             {!expired ? (
               <Text style={styles.expiry} testID="code-countdown">
-                {`Expires in ${formatCountdown(issued.expiresAtMs - now)}`}
+                {`Expires in ${formatCountdown(
+                  // The clock ticks once a second, so it can lag a little.
+                  Math.min(PAIRING_CODE_TTL_MS, issued.expiresAtMs - now),
+                )}`}
               </Text>
             ) : null}
           </View>
@@ -235,54 +256,86 @@ export function AddChildScreen({
 
   // -------------------------------------------------------- name entry
   return (
-    <ScreenContainer>
-      <ScreenHeader onBack={goBack} />
-      <View testID="add-child-name">
-        <Text style={styles.title}>Add a child</Text>
-        <Text style={styles.subtitle}>
-          Enter your child's name. You'll get a QR code to scan with their
-          phone.
-        </Text>
-        <View style={styles.form}>
-          <FormMessage message={formError} />
-          <TextField
-            testID="child-name-input"
-            label="Child's name"
-            value={name}
-            onChangeText={text => {
-              setName(text);
-              setNameError(null);
-            }}
-            error={nameError}
-            placeholder="e.g. Ali"
-            autoCapitalize="words"
-            maxLength={MAX_CHILD_NAME_LENGTH}
-            returnKeyType="go"
-            onSubmitEditing={handleCreate}
-            editable={!busy}
+    <ScreenContainer padded={false}>
+      {/* Keeps the button above the keyboard. */}
+      <KeyboardAvoidingView
+        style={styles.nameScreen}
+        behavior="padding"
+        automaticOffset
+      >
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <ScreenHeader onBack={goBack} />
+          <View testID="add-child-name">
+            <IconBadge icon="user" size={64} background={colors.primaryLight} />
+            <Text style={[styles.title, styles.nameTitle]}>Add a child</Text>
+            <Text style={styles.subtitle}>
+              Enter your child's name. You'll get a QR code to scan with their
+              phone.
+            </Text>
+            <View style={styles.form}>
+              <FormMessage message={formError} />
+              <TextField
+                testID="child-name-input"
+                label="Child's name"
+                value={name}
+                onChangeText={text => {
+                  setName(text);
+                  setNameError(null);
+                }}
+                error={nameError}
+                placeholder="e.g. Ali"
+                autoCapitalize="words"
+                maxLength={MAX_CHILD_NAME_LENGTH}
+                returnKeyType="go"
+                onSubmitEditing={handleCreate}
+                editable={!busy}
+              />
+            </View>
+          </View>
+          <View style={styles.spacer} />
+          <PrimaryButton
+            testID="create-code-button"
+            title="Get link code"
+            onPress={handleCreate}
+            loading={busy}
           />
-        </View>
-      </View>
-      <View style={styles.spacer} />
-      <PrimaryButton
-        testID="create-code-button"
-        title="Get link code"
-        onPress={handleCreate}
-        loading={busy}
-      />
+        </ScrollView>
+      </KeyboardAvoidingView>
     </ScreenContainer>
   );
 }
 
+function Step({ number, text }: { number: number; text: string }) {
+  return (
+    <View style={styles.step} accessible>
+      <View style={styles.stepBadge}>
+        <Text style={styles.stepNumber} maxFontSizeMultiplier={1.2}>
+          {number}
+        </Text>
+      </View>
+      <Text style={styles.stepText}>{text}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  nameScreen: {
+    flex: 1,
+  },
   scroll: {
     flexGrow: 1,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.screen,
     paddingVertical: spacing.md,
   },
   title: {
     ...typography.title,
-    fontSize: 26,
+  },
+  nameTitle: {
+    marginTop: spacing.md,
   },
   subtitle: {
     ...typography.body,
@@ -295,15 +348,36 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
   },
   spacer: {
-    flex: 1,
+    flexGrow: 1,
+    minHeight: spacing.lg,
   },
   steps: {
     marginTop: spacing.md,
   },
   step: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: spacing.sm,
+  },
+  stepBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primaryLight,
+    marginRight: 12,
+  },
+  stepNumber: {
+    fontFamily: fonts.extraBold,
+    fontSize: 15,
+    lineHeight: 20,
+    color: colors.primary,
+  },
+  stepText: {
     ...typography.body,
     fontSize: 15,
-    marginTop: spacing.xs,
+    flex: 1,
   },
   qrCard: {
     marginTop: spacing.lg,
@@ -311,9 +385,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: spacing.lg,
     borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
     backgroundColor: colors.white,
+    ...shadows.card,
   },
   qrExpired: {
     backgroundColor: colors.surface,
@@ -329,8 +402,9 @@ const styles = StyleSheet.create({
   },
   code: {
     marginTop: spacing.lg,
+    fontFamily: fonts.extraBold,
     fontSize: 34,
-    fontWeight: '700',
+    lineHeight: 42,
     letterSpacing: 6,
     color: colors.textPrimary,
   },
@@ -368,15 +442,8 @@ const styles = StyleSheet.create({
     height: 88,
     borderRadius: 44,
     backgroundColor: colors.successLight,
-    borderWidth: 2,
-    borderColor: colors.success,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.lg,
-  },
-  successTick: {
-    fontSize: 44,
-    fontWeight: '700',
-    color: colors.success,
   },
 });

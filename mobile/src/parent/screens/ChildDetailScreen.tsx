@@ -1,53 +1,36 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../../auth/AuthProvider';
 import {
-  PrimaryButton,
+  ChildAvatar,
+  HeroScreen,
+  ListRow,
   ScreenContainer,
-  SecondaryButton,
+  ScreenHeader,
+  StatusPill,
 } from '../../shared/components';
-import { ScreenHeader } from '../../shared/components/ScreenHeader';
 import { useNow } from '../../shared/hooks/useNow';
 import {
   removeChild,
   renameChild,
-  subscribeToChild,
   unlinkChild,
-  updateChildControls,
 } from '../../pairing/familyRepository';
-import type { ChildRecord } from '../../pairing/types';
-import { useDayHistory } from '../../reports/useDayHistory';
 import type { RootScreenProps } from '../../navigation/types';
 import { colors, radius, spacing, typography } from '../../theme';
-import { describePresence } from '../components/ChildCard';
-import { RenameChildModal } from '../components/RenameChildModal';
-import { ScreenTimeChart, WeekChart } from '../components/WeekChart';
-import { formatDuration, formatLimit } from '../../reports/formatDuration';
 import { getChildAlerts } from '../childAlerts';
-
-/** Choices for the daily Shorts limit (0 = no limit). */
-export const DAILY_LIMIT_OPTIONS = [0, 15, 30, 60, 120];
-
-/** Choices for the daily screen time limit in minutes (0 = no limit). */
-export const SCREEN_TIME_LIMIT_OPTIONS = [0, 60, 120, 180, 240];
-
-/** The standard choices, plus the current value if it is a custom one. */
-function withCurrent(options: number[], current: number): number[] {
-  return options.includes(current)
-    ? options
-    : [...options, current].sort((a, b) => a - b);
-}
+import { AlertCard } from '../components/AlertCard';
+import { LinkPhoneCard } from '../components/LinkPhoneCard';
+import { RenameChildModal } from '../components/RenameChildModal';
+import { describePresence } from '../describePresence';
+import { useChild } from '../useChild';
 
 const NETWORK_HELP = 'Check your internet connection and try again.';
+
+const CIRCLES = [
+  { left: -40, top: -50, size: 180 },
+  { right: -36, top: 130, size: 104 },
+  { right: 70, top: 44, size: 26 },
+];
 
 function formatDate(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, {
@@ -64,7 +47,7 @@ function onOff(value: boolean | null): string {
   return value ? 'On' : 'Off';
 }
 
-/** Everything about one child: status, history, controls and actions. */
+/** A child's phone: status, warnings, and rename, unlink or remove. */
 export function ChildDetailScreen({
   navigation,
   route,
@@ -72,27 +55,12 @@ export function ChildDetailScreen({
   const { childId } = route.params;
   const { profile } = useAuth();
   const parentUid = profile?.uid;
+  // Refresh "Online" / "Last seen" labels every 15 seconds.
   const nowMs = useNow(15 * 1000);
 
-  const [child, setChild] = useState<ChildRecord | null | undefined>(undefined);
-  const [loadError, setLoadError] = useState(false);
+  const { child, loadError } = useChild(parentUid, childId);
   const [renaming, setRenaming] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (!parentUid) {
-      return;
-    }
-    return subscribeToChild(
-      parentUid,
-      childId,
-      record => {
-        setChild(record);
-        setLoadError(false);
-      },
-      () => setLoadError(true),
-    );
-  }, [parentUid, childId]);
 
   // The child was removed (here or on another phone): leave the screen.
   useEffect(() => {
@@ -101,15 +69,13 @@ export function ChildDetailScreen({
     }
   }, [child, navigation]);
 
-  const history = useDayHistory(parentUid, childId, nowMs);
-
-  if (child === undefined || child === null) {
+  if (!child) {
     return (
       <ScreenContainer>
         <ScreenHeader onBack={navigation.goBack} />
         <View style={styles.center} testID="child-detail-loading">
           {loadError ? (
-            <Text style={styles.body}>
+            <Text style={styles.error}>
               {`Couldn't load this child. ${NETWORK_HELP}`}
             </Text>
           ) : (
@@ -121,39 +87,13 @@ export function ChildDetailScreen({
   }
 
   const linked = child.status === 'connected';
-  const { pill, detail } = describePresence(child, nowMs);
+  const { tone, label, detail } = describePresence(child, nowMs);
   const alerts = getChildAlerts(child, nowMs);
-  const today = history[history.length - 1];
-  const limitOptions = withCurrent(DAILY_LIMIT_OPTIONS, child.dailyLimit);
-  const screenLimitOptions = withCurrent(
-    SCREEN_TIME_LIMIT_OPTIONS,
-    child.screenTimeLimit,
-  );
-  const screenLimitMs = child.screenTimeLimit * 60000;
-  const maxAppMs = Math.max(1, ...today.topApps.map(app => app.ms));
 
-  const saveControls = async (
-    controls: Parameters<typeof updateChildControls>[2],
-  ) => {
-    if (!parentUid) {
-      return;
-    }
-    try {
-      await updateChildControls(parentUid, child.id, controls);
-    } catch {
-      Alert.alert("Couldn't save the change", NETWORK_HELP);
-    }
-  };
-
-  const runAction = async (
-    action: () => Promise<void>,
-    failTitle: string,
-    afterSuccess?: () => void,
-  ) => {
+  const runAction = async (action: () => Promise<void>, failTitle: string) => {
     setBusy(true);
     try {
       await action();
-      afterSuccess?.();
     } catch {
       Alert.alert(failTitle, NETWORK_HELP);
     } finally {
@@ -199,266 +139,46 @@ export function ChildDetailScreen({
     );
   };
 
-  const showCode = () =>
-    navigation.navigate('AddChild', {
-      childId: child.id,
-      childName: child.name,
-    });
-
-  const initial = child.name.trim().charAt(0).toUpperCase() || '?';
-
   return (
-    <ScreenContainer padded={false}>
-      <ScrollView
-        contentContainerStyle={styles.content}
+    <>
+      <HeroScreen
         testID="child-detail"
-        showsVerticalScrollIndicator={false}
-      >
-        <ScreenHeader onBack={navigation.goBack} />
-
-        <View style={styles.summary}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{initial}</Text>
-          </View>
-          <View style={styles.summaryText}>
-            <Text style={styles.name} numberOfLines={1} testID="detail-name">
-              {child.name}
-            </Text>
-            {pill}
-            {detail ? <Text style={styles.caption}>{detail}</Text> : null}
-          </View>
-        </View>
-
-        {alerts.map(alert => (
-          <View
-            key={alert.key}
-            style={[
-              styles.alert,
-              alert.tone === 'danger'
-                ? styles.alertDanger
-                : styles.alertWarning,
-            ]}
-            testID={`detail-alert-${alert.key}`}
-          >
-            <Text
-              style={[
-                styles.alertTitle,
-                alert.tone === 'danger'
-                  ? styles.dangerText
-                  : styles.warningText,
-              ]}
-            >
-              {alert.title}
-            </Text>
-            <Text style={styles.alertText}>{alert.text}</Text>
-          </View>
-        ))}
-
-        {!linked ? (
-          <View style={styles.card} testID="detail-waiting">
-            <Text style={styles.cardTitle}>Link a phone</Text>
-            <Text style={styles.body}>
-              {`Show the link code and scan it with ${child.name}'s phone to start protecting it.`}
-            </Text>
-            <PrimaryButton
-              testID="detail-show-code"
-              title="Show link code"
-              onPress={showCode}
-              style={styles.cardButton}
-            />
-          </View>
-        ) : (
+        circles={CIRCLES}
+        header={
           <>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Today</Text>
-              <View style={styles.stats}>
-                <View style={styles.stat}>
-                  <Text style={styles.statNumber} testID="detail-seen-today">
-                    {today.seen}
-                  </Text>
-                  <Text style={styles.statLabel}>Shorts watched</Text>
-                </View>
-                <View style={styles.stat}>
-                  <Text style={styles.statNumber} testID="detail-hidden-today">
-                    {today.hidden}
-                  </Text>
-                  <Text style={styles.statLabel}>Hidden</Text>
-                </View>
+            <ScreenHeader onBack={navigation.goBack} onDark />
+            <View style={styles.summary}>
+              <ChildAvatar childId={child.id} size={96} ring />
+              <Text style={styles.name} numberOfLines={2} testID="detail-name">
+                {child.name}
+              </Text>
+              <View>
+                <StatusPill tone={tone} label={label} />
               </View>
-              {child.dailyLimit > 0 ? (
-                <Text style={styles.caption} testID="detail-limit-progress">
-                  {today.seen >= child.dailyLimit
-                    ? `Daily limit of ${child.dailyLimit} reached. Shorts are covered until tomorrow.`
-                    : `${child.dailyLimit - today.seen} of ${
-                        child.dailyLimit
-                      } Shorts left today.`}
+              {detail ? (
+                <Text style={styles.presence} testID="detail-presence">
+                  {detail}
                 </Text>
               ) : null}
             </View>
-
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Shorts, last 7 days</Text>
-              <WeekChart days={history} />
-            </View>
-
-            <View style={styles.card} testID="detail-screen-time">
-              <Text style={styles.cardTitle}>Screen time</Text>
-              {child.usageAccessOn === false ? (
-                <Text style={styles.body}>
-                  {`Screen time is not measured yet. Turn on "Allow screen time" in the SensoryGuard app on ${child.name}'s phone.`}
-                </Text>
-              ) : (
-                <>
-                  <Text style={styles.bigNumber} testID="detail-screen-today">
-                    {formatDuration(today.screenTimeMs)}
-                  </Text>
-                  <Text style={styles.caption} testID="detail-screen-limit">
-                    {child.screenTimeLimit > 0
-                      ? today.screenTimeMs >= screenLimitMs
-                        ? `Daily limit of ${formatLimit(
-                            child.screenTimeLimit,
-                          )} reached. Apps are covered until midnight, except calls and messages.`
-                        : `${formatDuration(
-                            screenLimitMs - today.screenTimeMs,
-                          )} left of ${formatLimit(
-                            child.screenTimeLimit,
-                          )} today.`
-                      : 'No daily limit.'}
-                  </Text>
-
-                  {today.topApps.length > 0 ? (
-                    <View style={styles.apps} testID="detail-top-apps">
-                      {today.topApps.slice(0, 5).map(app => (
-                        <View
-                          key={app.packageName}
-                          style={styles.appRow}
-                          testID={`app-${app.packageName}`}
-                        >
-                          <View style={styles.appText}>
-                            <Text style={styles.appName} numberOfLines={1}>
-                              {app.name}
-                            </Text>
-                            <View style={styles.appTrack}>
-                              <View
-                                style={[
-                                  styles.appBar,
-                                  { width: `${(app.ms / maxAppMs) * 100}%` },
-                                ]}
-                              />
-                            </View>
-                          </View>
-                          <Text style={styles.appTime}>
-                            {formatDuration(app.ms)}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
-                  ) : null}
-
-                  <View style={styles.divider} />
-                  <ScreenTimeChart days={history} />
-                </>
-              )}
-            </View>
-
-            <View style={styles.card} testID="detail-controls">
-              <Text style={styles.cardTitle}>Controls</Text>
-
-              <Text style={styles.label}>Daily screen time limit</Text>
-              <Text style={styles.caption}>
-                When it is used up, apps are covered until midnight. Calls,
-                messages and Settings always stay open.
-              </Text>
-              <View style={styles.chips}>
-                {screenLimitOptions.map(option => {
-                  const selected = option === child.screenTimeLimit;
-                  return (
-                    <Pressable
-                      key={option}
-                      testID={`screen-limit-${option}`}
-                      onPress={() =>
-                        selected
-                          ? undefined
-                          : saveControls({ screenTimeLimit: option })
-                      }
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      style={[styles.chip, selected && styles.chipSelected]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          selected && styles.chipTextSelected,
-                        ]}
-                      >
-                        {formatLimit(option)}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+          </>
+        }
+      >
+        {linked ? (
+          <>
+            {alerts.length > 0 ? (
+              <View style={styles.alerts}>
+                {alerts.map(alert => (
+                  <AlertCard
+                    key={alert.key}
+                    alert={alert}
+                    testID={`detail-alert-${alert.key}`}
+                  />
+                ))}
               </View>
-
-              <View style={styles.divider} />
-
-              <Text style={styles.label}>Daily Shorts limit</Text>
-              <Text style={styles.caption}>
-                When the limit is reached, every Short is covered until
-                midnight.
-              </Text>
-              <View style={styles.chips}>
-                {limitOptions.map(option => {
-                  const selected = option === child.dailyLimit;
-                  return (
-                    <Pressable
-                      key={option}
-                      testID={`limit-${option}`}
-                      onPress={() =>
-                        selected
-                          ? undefined
-                          : saveControls({ dailyLimit: option })
-                      }
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      style={[styles.chip, selected && styles.chipSelected]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          selected && styles.chipTextSelected,
-                        ]}
-                      >
-                        {option === 0 ? 'No limit' : String(option)}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <View style={styles.divider} />
-
-              <View style={styles.switchRow}>
-                <View style={styles.switchText}>
-                  <Text style={styles.label}>Demo mode</Text>
-                  <Text style={styles.caption}>
-                    Covers every Short, to show how SensoryGuard protects the
-                    phone.
-                  </Text>
-                </View>
-                <Switch
-                  testID="demo-mode-switch"
-                  value={child.demoMode}
-                  onValueChange={value => saveControls({ demoMode: value })}
-                  trackColor={{ true: colors.primary, false: colors.border }}
-                  thumbColor={colors.white}
-                />
-              </View>
-              <Text style={[styles.caption, styles.controlsNote]}>
-                Changes reach the phone within a minute.
-              </Text>
-            </View>
-
+            ) : null}
+            <Text style={styles.heading}>Phone</Text>
             <View style={styles.card} testID="detail-phone">
-              <Text style={styles.cardTitle}>Phone</Text>
               <InfoRow label="Model" value={child.deviceModel ?? 'Unknown'} />
               {child.pairedAtMs ? (
                 <InfoRow
@@ -483,35 +203,49 @@ export function ChildDetailScreen({
               />
             </View>
           </>
+        ) : (
+          <View testID="detail-waiting">
+            <LinkPhoneCard
+              childName={child.name}
+              onShowCode={() =>
+                navigation.navigate('AddChild', {
+                  childId: child.id,
+                  childName: child.name,
+                })
+              }
+            />
+          </View>
         )}
 
+        <Text style={[styles.heading, styles.manage]}>Manage</Text>
         <View style={styles.actions}>
-          <SecondaryButton
+          <ListRow
             testID="detail-rename"
+            icon="edit"
             title="Rename"
             onPress={() => setRenaming(true)}
             disabled={busy}
           />
           {linked ? (
-            <SecondaryButton
+            <ListRow
               testID="detail-unlink"
+              icon="unlink"
               title="Unlink phone"
               tone="danger"
               onPress={confirmUnlink}
               disabled={busy}
-              style={styles.actionGap}
             />
           ) : null}
-          <SecondaryButton
+          <ListRow
             testID="detail-remove"
+            icon="trash"
             title="Remove child"
             tone="danger"
             onPress={confirmRemove}
             disabled={busy}
-            style={styles.actionGap}
           />
         </View>
-      </ScrollView>
+      </HeroScreen>
 
       <RenameChildModal
         visible={renaming}
@@ -522,7 +256,7 @@ export function ChildDetailScreen({
           setRenaming(false);
         }}
       />
-    </ScreenContainer>
+    </>
   );
 }
 
@@ -546,205 +280,57 @@ function InfoRow({
 }
 
 const styles = StyleSheet.create({
-  content: {
-    flexGrow: 1,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
-  },
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  error: {
+    ...typography.body,
+    textAlign: 'center',
+  },
   summary: {
-    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: spacing.md,
-  },
-  avatar: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: spacing.md,
-  },
-  avatarText: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  summaryText: {
-    flex: 1,
+    marginTop: -spacing.lg,
   },
   name: {
     ...typography.title,
-    fontSize: 24,
-    lineHeight: 30,
-    marginBottom: spacing.xs,
+    color: colors.textOnPrimary,
+    // Keeps long names clear of the pink circle.
+    maxWidth: '68%',
+    textAlign: 'center',
+    marginTop: spacing.sm,
+    marginBottom: 6,
   },
-  alert: {
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
+  presence: {
+    ...typography.caption,
+    fontSize: 14,
+    color: colors.textOnPrimarySoft,
+    textAlign: 'center',
     marginTop: spacing.sm,
   },
-  alertDanger: {
-    backgroundColor: colors.dangerLight,
-    borderColor: colors.dangerBorder,
+  alerts: {
+    marginTop: -12,
+    marginBottom: spacing.lg,
   },
-  alertWarning: {
-    backgroundColor: colors.warningLight,
-    borderColor: colors.warningBorder,
+  heading: {
+    ...typography.heading,
+    fontSize: 18,
+    marginBottom: spacing.sm,
   },
-  alertTitle: {
-    ...typography.label,
-  },
-  dangerText: {
-    color: colors.danger,
-  },
-  warningText: {
-    color: colors.warning,
-  },
-  alertText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    marginTop: spacing.xs,
+  manage: {
+    marginTop: spacing.lg,
   },
   card: {
-    marginTop: spacing.md,
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-  },
-  cardTitle: {
-    ...typography.label,
-    fontSize: 17,
-    fontWeight: '600',
-    marginBottom: spacing.md,
-  },
-  cardButton: {
-    marginTop: spacing.md,
-  },
-  body: {
-    ...typography.body,
-    fontSize: 15,
-  },
-  label: {
-    ...typography.label,
-  },
-  caption: {
-    ...typography.caption,
-    marginTop: spacing.xs,
-  },
-  stats: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  stat: {
-    flex: 1,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.primaryLight,
-  },
-  statNumber: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  statLabel: {
-    ...typography.caption,
-    marginTop: 2,
-  },
-  bigNumber: {
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  apps: {
-    marginTop: spacing.md,
-    gap: spacing.sm + 2,
-  },
-  appRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  appText: {
-    flex: 1,
-    marginRight: spacing.md,
-  },
-  appName: {
-    ...typography.label,
-    fontSize: 15,
-  },
-  appTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.surface,
-    marginTop: spacing.xs,
-    overflow: 'hidden',
-  },
-  appBar: {
-    height: '100%',
-    borderRadius: 3,
-    backgroundColor: colors.primary,
-  },
-  appTime: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginTop: spacing.sm + 4,
-  },
-  chip: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-  },
-  chipSelected: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primary,
-  },
-  chipText: {
-    ...typography.label,
-    fontSize: 15,
-    color: colors.textSecondary,
-  },
-  chipTextSelected: {
-    color: colors.white,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginVertical: spacing.md,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  switchText: {
-    flex: 1,
-    marginRight: spacing.md,
-  },
-  controlsNote: {
-    marginTop: spacing.md,
+    borderRadius: radius.xl,
+    backgroundColor: colors.peachLight,
   },
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.surface,
+    paddingVertical: 10,
   },
   infoLabel: {
     ...typography.body,
@@ -753,14 +339,12 @@ const styles = StyleSheet.create({
   infoValue: {
     ...typography.label,
     fontSize: 15,
+    lineHeight: 24,
     flexShrink: 1,
     textAlign: 'right',
     marginLeft: spacing.md,
   },
   actions: {
-    marginTop: spacing.xl,
-  },
-  actionGap: {
-    marginTop: spacing.sm,
+    gap: 10,
   },
 });
