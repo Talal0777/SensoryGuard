@@ -1,14 +1,27 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
+  IconBadge,
+  PastelCard,
   PrimaryButton,
   ScreenContainer,
+  ScreenHeader,
   SecondaryButton,
+  type IconName,
 } from '../../shared/components';
-import { ScreenHeader } from '../../shared/components/ScreenHeader';
-import { disclosures, STORAGE_NOTE } from '../../protection/disclosures';
+import {
+  disclosures,
+  STORAGE_NOTE,
+  type ConsentStep,
+} from '../../protection/disclosures';
 import type { RootScreenProps } from '../../navigation/types';
 import { colors, radius, spacing, typography } from '../../theme';
+
+const ICONS: Record<ConsentStep, IconName> = {
+  protection: 'shield',
+  usage: 'clock',
+  uninstall: 'lock',
+};
 
 /**
  * Child mode: explains one setup step and asks for consent. Android settings
@@ -34,14 +47,19 @@ export function ConsentScreen({
     <ScreenContainer padded={false}>
       <ScrollView contentContainerStyle={styles.content} testID="consent">
         <ScreenHeader onBack={navigation.goBack} />
+        <IconBadge
+          icon={ICONS[route.params.step]}
+          size={64}
+          background={colors.primaryLight}
+        />
         <Text style={styles.title} accessibilityRole="header">
           {title}
         </Text>
-        <View style={styles.parentNote}>
+        <PastelCard tone="lavender" style={styles.parentNote}>
           <Text style={styles.parentNoteText}>
             Read this together with your parent or guardian.
           </Text>
-        </View>
+        </PastelCard>
         <Text style={styles.body}>{intro}</Text>
 
         {sections.map(({ heading, points }) => (
@@ -80,21 +98,17 @@ export function ConsentScreen({
 
 const styles = StyleSheet.create({
   content: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.screen,
     paddingTop: spacing.md,
     paddingBottom: spacing.lg,
   },
   title: {
     ...typography.title,
-    fontSize: 26,
+    marginTop: spacing.md,
   },
   parentNote: {
     marginVertical: spacing.md,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.primaryBorder,
-    backgroundColor: colors.primaryLight,
+    borderRadius: radius.lg,
   },
   parentNoteText: {
     ...typography.label,
@@ -104,11 +118,13 @@ const styles = StyleSheet.create({
     ...typography.body,
   },
   section: {
-    marginTop: spacing.lg,
+    marginTop: 12,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.peachLight,
   },
   heading: {
     ...typography.label,
-    fontWeight: '600',
   },
   point: {
     flexDirection: 'row',
@@ -129,7 +145,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
   },
   actions: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.screen,
     paddingVertical: spacing.md,
     borderTopWidth: 1,
     borderTopColor: colors.border,

@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Logo, ScreenContainer } from '../../shared/components';
-import { colors, spacing, typography } from '../../theme';
+import { colors, fonts, spacing, typography } from '../../theme';
 
 /** Minimum time the logo stays on screen, in milliseconds. */
 export const SPLASH_DURATION_MS = 1500;
@@ -27,11 +27,14 @@ const styles = StyleSheet.create({
   },
   name: {
     ...typography.title,
-    marginTop: spacing.lg,
+    fontSize: 32,
+    lineHeight: 40,
+    marginTop: spacing.md,
   },
   tagline: {
     ...typography.body,
-    color: colors.textMuted,
+    fontFamily: fonts.medium,
+    color: colors.textSecondary,
     marginTop: spacing.xs,
   },
 });

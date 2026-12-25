@@ -2,23 +2,27 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useFocusEffect } from '@react-navigation/native';
 import {
+  ChildAvatar,
   FormMessage,
+  HeroScreen,
+  IconBadge,
   Logo,
   OrDivider,
+  PastelCard,
   PrimaryButton,
   ScreenContainer,
+  ScreenHeader,
   SecondaryButton,
+  StatusPill,
+  TEXT_CIRCLES,
   TextField,
 } from '../../shared/components';
-import { ScreenHeader } from '../../shared/components/ScreenHeader';
 import { useRole } from '../../shared/state/RoleProvider';
 import { useDeviceLink } from '../../pairing/useDeviceLink';
 import { useHeartbeat } from '../../pairing/useHeartbeat';
@@ -32,7 +36,7 @@ import {
 } from '../../pairing/pairingCode';
 import { logOut } from '../../auth/authService';
 import type { RootScreenProps } from '../../navigation/types';
-import { colors, radius, spacing, typography } from '../../theme';
+import { colors, spacing, typography } from '../../theme';
 
 export function ChildHomeScreen({
   navigation,
@@ -137,9 +141,7 @@ export function ChildHomeScreen({
       <ScreenContainer>
         <View style={styles.center} testID="child-loading">
           <ActivityIndicator color={colors.primary} size="large" />
-          <Text style={[styles.subtitle, styles.centerText]}>
-            Getting ready…
-          </Text>
+          <Text style={styles.loadingText}>Getting ready…</Text>
         </View>
       </ScreenContainer>
     );
@@ -161,142 +163,159 @@ export function ChildHomeScreen({
   // -------------------------------------------------------------- linked
   if (link.status === 'linked') {
     return (
-      <ScreenContainer padded={false}>
-        <ScrollView contentContainerStyle={styles.scroll} testID="child-linked">
-          <View style={styles.header}>
-            <Logo size={56} />
-            <Text style={styles.title}>{`Hi, ${link.link.childName}`}</Text>
+      <HeroScreen
+        testID="child-linked"
+        circles={TEXT_CIRCLES}
+        header={
+          <>
+            <View style={styles.person}>
+              <ChildAvatar childId={link.link.childId} size={72} ring />
+              <View style={styles.personText}>
+                <Text style={styles.name}>{`Hi, ${link.link.childName}`}</Text>
+                <StatusPill tone="success" label="Linked to your parent" />
+              </View>
+            </View>
             <Text style={styles.subtitle}>
               SensoryGuard helps keep YouTube Shorts safe on this phone.
             </Text>
-          </View>
+          </>
+        }
+      >
+        <PastelCard tone="lavender" style={styles.linkedCard}>
+          <IconBadge icon="info" />
+          <Text style={styles.linkedText}>
+            Your parent can see your Shorts and screen time each day, and can
+            set daily limits.
+          </Text>
+        </PastelCard>
 
-          <View style={styles.linkedCard}>
-            <Text style={styles.linkedTitle}>✓ Linked to your parent</Text>
-            <Text style={styles.linkedText}>
-              Your parent can see your Shorts and screen time each day, and can
-              set daily limits.
-            </Text>
-          </View>
+        <ProtectionSetup
+          onStartStep={step => navigation.navigate('Consent', { step })}
+        />
 
-          <ProtectionSetup
-            onStartStep={step => navigation.navigate('Consent', { step })}
-          />
-
-          <View style={styles.spacer} />
-          {devButton}
-        </ScrollView>
-      </ScreenContainer>
+        {devButton}
+      </HeroScreen>
     );
   }
 
   // ------------------------------------------------------------ unlinked
   return (
-    <ScreenContainer padded={false}>
-      <KeyboardAwareScrollView
-        contentContainerStyle={styles.scroll}
-        bottomOffset={96}
-        keyboardShouldPersistTaps="handled"
-        testID="child-link"
-      >
-        <ScreenHeader onBack={canGoBack ? handleResetRole : undefined} />
-        <View style={styles.header}>
-          <Logo size={56} />
+    <HeroScreen
+      testID="child-link"
+      circles={TEXT_CIRCLES}
+      keyboardAware
+      header={
+        <>
+          <ScreenHeader
+            onDark
+            onBack={canGoBack ? handleResetRole : undefined}
+          />
+          <View style={styles.logo}>
+            <Logo size={40} />
+          </View>
           <Text style={styles.title}>Link to your parent</Text>
           <Text style={styles.subtitle}>
             On your parent's phone, open SensoryGuard and tap "Add child". Then
             scan the QR code they show you.
           </Text>
-        </View>
+        </>
+      }
+    >
+      <FormMessage message={formError} testID="link-error" />
 
-        <FormMessage message={formError} testID="link-error" />
+      <PrimaryButton
+        testID="scan-qr-button"
+        title="Scan QR code"
+        onPress={() => navigation.navigate('ScanCode')}
+        disabled={linking}
+      />
 
-        <PrimaryButton
-          testID="scan-qr-button"
-          title="Scan QR code"
-          onPress={() => navigation.navigate('ScanCode')}
-          disabled={linking}
-        />
+      <OrDivider />
 
-        <OrDivider />
+      <TextField
+        testID="pairing-code-input"
+        label="Enter the code instead"
+        value={code}
+        onChangeText={text => {
+          setCode(text.toUpperCase());
+          setCodeError(null);
+        }}
+        error={codeError}
+        placeholder="ABC 123"
+        autoCapitalize="characters"
+        autoCorrect={false}
+        maxLength={PAIRING_CODE_LENGTH + 2}
+        returnKeyType="go"
+        onSubmitEditing={handleLinkPress}
+        editable={!linking}
+      />
 
-        <TextField
-          testID="pairing-code-input"
-          label="Enter the code instead"
-          value={code}
-          onChangeText={text => {
-            setCode(text.toUpperCase());
-            setCodeError(null);
-          }}
-          error={codeError}
-          placeholder="ABC 123"
-          autoCapitalize="characters"
-          autoCorrect={false}
-          maxLength={PAIRING_CODE_LENGTH + 2}
-          returnKeyType="go"
-          onSubmitEditing={handleLinkPress}
-          editable={!linking}
-        />
+      <SecondaryButton
+        testID="link-button"
+        title={linking ? 'Linking…' : 'Link this phone'}
+        onPress={handleLinkPress}
+      />
 
-        <SecondaryButton
-          testID="link-button"
-          title={linking ? 'Linking…' : 'Link this phone'}
-          onPress={handleLinkPress}
-        />
-
-        <View style={styles.spacer} />
-        {devButton}
-      </KeyboardAwareScrollView>
-    </ScreenContainer>
+      {devButton}
+    </HeroScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    flexGrow: 1,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
-  },
   center: {
     flex: 1,
     justifyContent: 'center',
   },
-  centerText: {
+  loadingText: {
+    ...typography.body,
     textAlign: 'center',
+    marginTop: spacing.sm,
   },
-  header: {
-    marginTop: spacing.md,
-    marginBottom: spacing.xl,
+  person: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: spacing.sm,
+  },
+  personText: {
+    flex: 1,
+    marginLeft: spacing.md,
+    gap: spacing.xs,
+  },
+  name: {
+    ...typography.title,
+    color: colors.textOnPrimary,
+  },
+  logo: {
+    width: 60,
+    height: 60,
+    borderRadius: 20,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
     ...typography.title,
+    color: colors.textOnPrimary,
     marginTop: spacing.md,
   },
   subtitle: {
     ...typography.body,
+    color: colors.textOnPrimarySoft,
     marginTop: spacing.sm,
   },
   linkedCard: {
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.successBorder,
-    backgroundColor: colors.successLight,
-  },
-  linkedTitle: {
-    ...typography.label,
-    color: colors.success,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   linkedText: {
     ...typography.body,
     fontSize: 15,
-    marginTop: spacing.xs,
-  },
-  spacer: {
+    lineHeight: 22,
+    color: colors.textPrimary,
     flex: 1,
-    minHeight: spacing.lg,
+    marginLeft: 14,
   },
   devButton: {
-    marginTop: spacing.md,
+    marginTop: spacing.lg,
   },
 });

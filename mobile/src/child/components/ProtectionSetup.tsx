@@ -1,17 +1,27 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
+  Icon,
+  PastelCard,
   PrimaryButton,
   SecondaryButton,
+  SmoothBar,
+  StatusPill,
   TextLink,
 } from '../../shared/components';
-import { StatusPill } from '../../shared/components/StatusPill';
 import { useProtectionStatus } from '../../protection/useProtectionStatus';
 import { protectionActions } from '../../protection/protectionActions';
 import type { ConsentStep } from '../../protection/disclosures';
 import type { ProtectionStatus } from '../../native/NativeProtection';
 import { formatDuration, formatLimit } from '../../reports/formatDuration';
-import { colors, radius, spacing, typography } from '../../theme';
+import {
+  colors,
+  fonts,
+  radius,
+  shadows,
+  spacing,
+  typography,
+} from '../../theme';
 
 type Props = {
   /** Explains the step and asks for consent, before Android settings open. */
@@ -77,7 +87,7 @@ function SetupSteps({
     Number(status.uninstallProtectionEnabled);
 
   return (
-    <View style={styles.card} testID="protection-setup">
+    <View style={styles.setup} testID="protection-setup">
       <View style={styles.row}>
         <Text style={styles.cardTitle}>Finish setting up</Text>
         <StatusPill tone="warning" label={`${doneCount} of 3 done`} />
@@ -85,6 +95,9 @@ function SetupSteps({
       <Text style={styles.text}>
         Ask your parent to help you with these steps.
       </Text>
+      <View style={styles.track}>
+        <SmoothBar percent={(doneCount / 3) * 100} style={styles.fill} />
+      </View>
 
       <SetupStep
         number={1}
@@ -136,11 +149,13 @@ function SetupSteps({
         />
       </SetupStep>
 
-      <TextLink
-        testID="restricted-help-link"
-        title={showHelp ? 'Hide help' : 'A switch is greyed out?'}
-        onPress={() => setShowHelp(value => !value)}
-      />
+      <View style={styles.helpLink}>
+        <TextLink
+          testID="restricted-help-link"
+          title={showHelp ? 'Hide help' : 'A switch is greyed out?'}
+          onPress={() => setShowHelp(value => !value)}
+        />
+      </View>
       {showHelp ? (
         <View style={styles.help} testID="restricted-help">
           <Text style={styles.helpText}>
@@ -176,18 +191,20 @@ type StepProps = {
 
 function SetupStep({ number, title, text, done, testID, children }: StepProps) {
   return (
-    <View style={styles.step} testID={testID}>
+    <View style={[styles.step, done && styles.stepDone]} testID={testID}>
       <View style={[styles.badge, done && styles.badgeDone]}>
-        <Text style={[styles.badgeText, done && styles.badgeTextDone]}>
-          {done ? '✓' : String(number)}
-        </Text>
+        {done ? (
+          <Icon name="check" size={18} color={colors.white} strokeWidth={3} />
+        ) : (
+          <Text style={styles.badgeText} maxFontSizeMultiplier={1.2}>
+            {number}
+          </Text>
+        )}
       </View>
       <View style={styles.stepBody}>
-        <Text style={[styles.stepTitle, done && styles.stepTitleDone]}>
-          {title}
-        </Text>
+        <Text style={styles.stepTitle}>{title}</Text>
         {done ? (
-          <Text style={styles.caption} testID={`${testID}-done`}>
+          <Text style={styles.doneText} testID={`${testID}-done`}>
             Done
           </Text>
         ) : (
@@ -217,18 +234,18 @@ function TodayCard({ status }: { status: ProtectionStatus }) {
       </Text>
 
       <View style={styles.stats}>
-        <View style={styles.stat}>
+        <PastelCard tone="orange" style={styles.stat}>
           <Text style={styles.statNumber} testID="seen-today">
             {status.seenToday}
           </Text>
           <Text style={styles.statLabel}>Shorts today</Text>
-        </View>
-        <View style={styles.stat}>
+        </PastelCard>
+        <PastelCard tone="pink" style={styles.stat}>
           <Text style={styles.statNumber} testID="hidden-today">
             {status.hiddenToday}
           </Text>
           <Text style={styles.statLabel}>Hidden</Text>
-        </View>
+        </PastelCard>
       </View>
 
       {limit > 0 ? (
@@ -260,101 +277,128 @@ const styles = StyleSheet.create({
   card: {
     marginTop: spacing.lg,
     padding: spacing.md,
-    borderRadius: radius.lg,
+    borderRadius: radius.xl,
     backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
+    ...shadows.card,
+  },
+  setup: {
+    marginTop: spacing.lg,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: spacing.sm,
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    marginBottom: spacing.xs,
   },
   cardTitle: {
-    ...typography.label,
-    fontSize: 17,
+    ...typography.heading,
   },
   text: {
     ...typography.body,
     fontSize: 15,
+    lineHeight: 22,
+  },
+  track: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.primaryLight,
+    overflow: 'hidden',
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
+  },
+  fill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: colors.primary,
   },
   step: {
     flexDirection: 'row',
-    marginTop: spacing.md,
+    marginTop: 12,
+    padding: spacing.md,
+    borderRadius: radius.xl,
+    backgroundColor: colors.peachLight,
+  },
+  stepDone: {
+    backgroundColor: colors.successLight,
   },
   badge: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: colors.primary,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: spacing.sm + 4,
+    marginRight: 12,
   },
   badgeDone: {
     backgroundColor: colors.success,
-    borderColor: colors.success,
   },
   badgeText: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontFamily: fonts.extraBold,
+    fontSize: 16,
+    lineHeight: 22,
     color: colors.primary,
-  },
-  badgeTextDone: {
-    color: colors.white,
   },
   stepBody: {
     flex: 1,
   },
   stepTitle: {
     ...typography.label,
-    marginTop: 3,
+    marginTop: 5,
   },
-  stepTitleDone: {
-    color: colors.textSecondary,
+  doneText: {
+    ...typography.caption,
+    fontFamily: fonts.semiBold,
+    color: colors.success,
   },
   caption: {
     ...typography.caption,
+    fontSize: 14,
+    lineHeight: 20,
     marginTop: 2,
   },
   button: {
-    marginTop: spacing.sm + 4,
+    marginTop: 12,
+  },
+  helpLink: {
+    alignItems: 'center',
+    marginTop: spacing.md,
   },
   help: {
     marginTop: spacing.sm,
     padding: spacing.md,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     backgroundColor: colors.surface,
   },
   helpText: {
     ...typography.body,
     fontSize: 14,
+    lineHeight: 21,
     marginBottom: spacing.xs,
   },
   stats: {
     flexDirection: 'row',
-    gap: spacing.sm,
+    gap: 12,
     marginTop: spacing.md,
   },
   stat: {
     flex: 1,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.primaryLight,
+    borderRadius: radius.lg,
   },
   statNumber: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: colors.primary,
+    ...typography.title,
   },
   statLabel: {
     ...typography.caption,
-    marginTop: 2,
+    fontFamily: fonts.medium,
+    color: colors.textPrimary,
   },
   note: {
     ...typography.caption,
+    fontSize: 14,
+    lineHeight: 20,
     color: colors.textPrimary,
     marginTop: spacing.md,
   },

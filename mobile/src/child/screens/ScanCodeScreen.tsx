@@ -5,11 +5,13 @@ import { useIsFocused } from '@react-navigation/native';
 import { useCameraPermission } from 'react-native-vision-camera';
 import type { Barcode } from 'react-native-vision-camera-barcode-scanner';
 import {
+  IconBadge,
   PrimaryButton,
   ScreenContainer,
+  ScreenHeader,
   SecondaryButton,
 } from '../../shared/components';
-import { ScreenHeader } from '../../shared/components/ScreenHeader';
+import { FocusStatusBar } from '../../shared/components/FocusStatusBar';
 import { parsePairingQrValue } from '../../pairing/pairingCode';
 import type { RootScreenProps } from '../../navigation/types';
 import { QrScanner } from '../components/QrScanner';
@@ -87,6 +89,7 @@ export function ScanCodeScreen({ navigation }: RootScreenProps<'ScanCode'>) {
       <ScreenContainer>
         <ScreenHeader onBack={goBack} />
         <View style={styles.permission} testID="camera-permission">
+          <IconBadge icon="camera" size={64} background={colors.primaryLight} />
           <Text style={styles.title}>Allow the camera</Text>
           <Text style={styles.body}>
             SensoryGuard uses the camera only to scan the QR code on your
@@ -113,6 +116,7 @@ export function ScanCodeScreen({ navigation }: RootScreenProps<'ScanCode'>) {
 
   return (
     <View style={styles.cameraScreen} testID="scan-screen">
+      <FocusStatusBar light />
       <QrScanner
         style={StyleSheet.absoluteFill}
         isActive={isFocused && appActive}
@@ -151,7 +155,7 @@ const styles = StyleSheet.create({
   },
   title: {
     ...typography.title,
-    fontSize: 26,
+    marginTop: spacing.md,
   },
   body: {
     ...typography.body,
@@ -203,7 +207,7 @@ const styles = StyleSheet.create({
     ...typography.body,
     fontSize: 14,
     color: colors.white,
-    backgroundColor: 'rgba(220, 38, 38, 0.85)',
+    backgroundColor: colors.danger,
     borderRadius: radius.md,
     overflow: 'hidden',
     paddingHorizontal: spacing.md,
