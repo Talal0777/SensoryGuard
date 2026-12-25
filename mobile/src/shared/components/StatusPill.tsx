@@ -1,37 +1,26 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { colors, radius, spacing } from '../../theme';
+import { colors, fonts, radius, spacing } from '../../theme';
 
-type Tone = 'success' | 'warning' | 'neutral';
+export type StatusTone = 'success' | 'warning' | 'neutral';
 
-const TONES: Record<Tone, { bg: string; border: string; text: string }> = {
-  success: {
-    bg: colors.successLight,
-    border: colors.successBorder,
-    text: colors.success,
-  },
-  warning: {
-    bg: colors.warningLight,
-    border: colors.warningBorder,
-    text: colors.warning,
-  },
-  neutral: {
-    bg: colors.surface,
-    border: colors.border,
-    text: colors.textSecondary,
-  },
+const TONES: Record<StatusTone, { bg: string; text: string }> = {
+  success: { bg: colors.successLight, text: colors.success },
+  warning: { bg: colors.warningLight, text: colors.warning },
+  neutral: { bg: colors.primaryLight, text: colors.textSecondary },
 };
 
-/** Small rounded label with a coloured dot, e.g. "● Connected". */
-export function StatusPill({ label, tone }: { label: string; tone: Tone }) {
+/** Small rounded label with a coloured dot, e.g. "● Online". */
+export function StatusPill({
+  label,
+  tone,
+}: {
+  label: string;
+  tone: StatusTone;
+}) {
   const palette = TONES[tone];
   return (
-    <View
-      style={[
-        styles.pill,
-        { backgroundColor: palette.bg, borderColor: palette.border },
-      ]}
-    >
+    <View style={[styles.pill, { backgroundColor: palette.bg }]}>
       <View style={[styles.dot, { backgroundColor: palette.text }]} />
       <Text style={[styles.text, { color: palette.text }]}>{label}</Text>
     </View>
@@ -43,10 +32,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    borderWidth: 1,
     borderRadius: radius.pill,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 3,
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: 5,
   },
   dot: {
     width: 7,
@@ -55,7 +43,8 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   text: {
+    fontFamily: fonts.bold,
     fontSize: 13,
-    fontWeight: '600',
+    lineHeight: 18,
   },
 });

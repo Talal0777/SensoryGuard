@@ -12,7 +12,7 @@ type Props = {
   disabled?: boolean;
 };
 
-/** White outlined button, for less important or destructive actions. */
+/** Light blue button, for less important or destructive actions. */
 export function SecondaryButton({
   title,
   onPress,
@@ -52,29 +52,29 @@ export function SecondaryButton({
 
 const styles = StyleSheet.create({
   button: {
-    height: 56,
+    minHeight: 56,
+    paddingVertical: spacing.sm,
     borderRadius: radius.lg,
-    borderWidth: 1.5,
-    borderColor: colors.primary,
-    backgroundColor: colors.white,
+    backgroundColor: colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
   },
   pressed: {
-    backgroundColor: colors.primaryLight,
+    backgroundColor: colors.primaryBorder,
   },
   danger: {
-    borderColor: colors.dangerBorder,
-  },
-  dangerPressed: {
     backgroundColor: colors.dangerLight,
   },
+  dangerPressed: {
+    backgroundColor: colors.dangerBorder,
+  },
   disabled: {
-    borderColor: colors.disabled,
+    backgroundColor: colors.surface,
   },
   label: {
     ...typography.button,
+    textAlign: 'center',
     color: colors.primary,
   },
   dangerLabel: {

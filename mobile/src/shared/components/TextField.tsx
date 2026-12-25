@@ -8,7 +8,7 @@ import {
   type TextInputInstance,
   type TextInputProps,
 } from 'react-native';
-import { colors, radius, spacing, typography } from '../../theme';
+import { colors, fonts, radius, spacing, typography } from '../../theme';
 
 type Props = Omit<TextInputProps, 'style'> & {
   label: string;
@@ -104,22 +104,22 @@ const styles = StyleSheet.create({
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 52,
-    borderWidth: 1,
-    borderColor: colors.border,
+    height: 54,
+    borderWidth: 1.5,
+    borderColor: colors.inputBorder,
     borderRadius: radius.md,
     backgroundColor: colors.white,
     paddingHorizontal: spacing.md,
   },
   inputFocused: {
     borderColor: colors.primary,
-    borderWidth: 1.5,
   },
   inputError: {
     borderColor: colors.danger,
   },
   input: {
     flex: 1,
+    fontFamily: fonts.medium,
     fontSize: 16,
     color: colors.textPrimary,
     paddingVertical: 0,

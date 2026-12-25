@@ -1,7 +1,8 @@
 import React from 'react';
-import { StatusBar, StyleSheet, View, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing } from '../../theme';
+import { FocusStatusBar } from './FocusStatusBar';
 
 type Props = {
   children: React.ReactNode;
@@ -10,11 +11,11 @@ type Props = {
   style?: ViewStyle;
 };
 
-/** White, safe-area-aware wrapper used by every screen. */
+/** White, safe-area-aware wrapper for screens without a coloured header. */
 export function ScreenContainer({ children, padded = true, style }: Props) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      <StatusBar barStyle="dark-content" />
+      <FocusStatusBar />
       <View style={[styles.content, padded && styles.padded, style]}>
         {children}
       </View>
@@ -31,7 +32,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   padded: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.screen,
     paddingVertical: spacing.md,
   },
 });
