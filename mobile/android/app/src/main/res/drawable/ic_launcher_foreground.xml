@@ -16,7 +16,7 @@
             android:fillColor="#FFFFFF"
             android:pathData="M32 4 L54 12 V30 C54 45 44 56 32 60 C20 56 10 45 10 30 V12 Z" />
         <path
-            android:strokeColor="#2563EB"
+            android:strokeColor="#243F9C"
             android:strokeWidth="5.5"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
