@@ -73,13 +73,13 @@ describe('parent: adding a child', () => {
   });
 
   test('asks for a name first', async () => {
-    await fireEvent.press(screen.getByTestId('add-child-button'));
+    await fireEvent.press(screen.getByTestId('add-first-child-button'));
     await fireEvent.press(await screen.findByTestId('create-code-button'));
     expect(screen.getByText('Enter your name.')).toBeOnTheScreen();
   });
 
   test('creates the child and shows a QR code with a 6-character code', async () => {
-    await fireEvent.press(screen.getByTestId('add-child-button'));
+    await fireEvent.press(screen.getByTestId('add-first-child-button'));
     await type('child-name-input', 'Ali');
     await fireEvent.press(screen.getByTestId('create-code-button'));
 
@@ -115,7 +115,7 @@ describe('parent: adding a child', () => {
   });
 
   test('shows "linked" the moment the child connects', async () => {
-    await fireEvent.press(screen.getByTestId('add-child-button'));
+    await fireEvent.press(screen.getByTestId('add-first-child-button'));
     await type('child-name-input', 'Ali');
     await fireEvent.press(screen.getByTestId('create-code-button'));
     await screen.findByTestId('add-child-code');
@@ -139,7 +139,7 @@ describe('parent: adding a child', () => {
   });
 
   test('the code expires after 10 minutes and can be renewed', async () => {
-    await fireEvent.press(screen.getByTestId('add-child-button'));
+    await fireEvent.press(screen.getByTestId('add-first-child-button'));
     await type('child-name-input', 'Ali');
     await fireEvent.press(screen.getByTestId('create-code-button'));
     await screen.findByTestId('add-child-code');
@@ -176,7 +176,7 @@ describe('parent: adding a child', () => {
       .mockImplementationOnce(failingBatch)
       .mockImplementationOnce(failingBatch);
 
-    await fireEvent.press(screen.getByTestId('add-child-button'));
+    await fireEvent.press(screen.getByTestId('add-first-child-button'));
     await type('child-name-input', 'Ali');
     await fireEvent.press(screen.getByTestId('create-code-button'));
 
@@ -189,8 +189,7 @@ describe('parent: adding a child', () => {
   test('a waiting child in the list opens a fresh code', async () => {
     await seedCode();
     expect(await screen.findByText('Waiting to link')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('child-card-child-1'));
-    await fireEvent.press(await screen.findByTestId('detail-show-code'));
+    await fireEvent.press(screen.getByTestId('show-code-button'));
     expect(await screen.findByTestId('add-child-code')).toBeOnTheScreen();
     expect(screen.getByText("Link Ali's phone")).toBeOnTheScreen();
   });
@@ -217,7 +216,7 @@ describe("child's phone: linking", () => {
 
     expect(await screen.findByTestId('child-linked')).toBeOnTheScreen();
     expect(screen.getByText('Hi, Ali')).toBeOnTheScreen();
-    expect(screen.getByText('✓ Linked to your parent')).toBeOnTheScreen();
+    expect(screen.getByText('Linked to your parent')).toBeOnTheScreen();
 
     expect(firestoreMock.get('pairingCodes/ABC234')).toMatchObject({
       used: true,
@@ -392,8 +391,8 @@ describe('parent: online status', () => {
   test('shows Offline with "last seen" when the phone stopped reporting', async () => {
     await seedLinkedChild(3 * 60 * 60 * 1000);
     expect(await screen.findByText('Offline')).toBeOnTheScreen();
-    expect(screen.getByTestId('child-detail-child-1')).toHaveTextContent(
-      'Last seen 3 h ago · Xiaomi Redmi 12',
+    expect(screen.getByTestId('child-presence')).toHaveTextContent(
+      /Last seen 3 h ago · Xiaomi Redmi 12/,
     );
   });
 
@@ -423,8 +422,8 @@ describe('parent: unlinking and removing', () => {
     alertSpy.mockRestore();
   });
 
-  async function openChild() {
-    await fireEvent.press(await screen.findByTestId('child-card-child-1'));
+  async function openChild(from = 'tile-protection') {
+    await fireEvent.press(await screen.findByTestId(from));
     await screen.findByTestId('child-detail');
   }
 
@@ -480,7 +479,7 @@ describe('parent: unlinking and removing', () => {
 
   test('a waiting child can be removed but has no phone to unlink', async () => {
     await seedCode();
-    await openChild();
+    await openChild('child-details-row');
     expect(screen.queryByTestId('detail-unlink')).toBeNull();
     expect(screen.getByTestId('detail-remove')).toBeOnTheScreen();
   });

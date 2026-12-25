@@ -54,8 +54,8 @@ describe('log in', () => {
       'secret123',
     );
     expect(await screen.findByTestId('parent-home')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('settings-button'));
-    expect(await screen.findByTestId('account-card')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('tab-settings'));
+    expect(await screen.findByTestId('settings')).toBeOnTheScreen();
     expect(screen.getByText('ayesha@example.com')).toBeOnTheScreen();
   });
 
@@ -185,7 +185,7 @@ describe('log out', () => {
       user: { email: 'ayesha@example.com', displayName: 'Ayesha Khan' },
     });
 
-    await fireEvent.press(screen.getByTestId('settings-button'));
+    await fireEvent.press(screen.getByTestId('tab-settings'));
     await fireEvent.press(await screen.findByTestId('logout-button'));
     expect(alertSpy).toHaveBeenCalledWith(
       'Log out?',

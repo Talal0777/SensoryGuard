@@ -23,7 +23,7 @@ afterEach(() => {
 
 async function openSettings() {
   await renderApp({ role: 'parent', user: PARENT });
-  await fireEvent.press(await screen.findByTestId('settings-button'));
+  await fireEvent.press(await screen.findByTestId('tab-settings'));
   await screen.findByTestId('settings');
 }
 
@@ -41,21 +41,32 @@ describe('settings', () => {
     await openSettings();
     expect(screen.getByText('Ayesha Khan')).toBeOnTheScreen();
     expect(screen.getByText('ayesha@example.com')).toBeOnTheScreen();
-    expect(screen.getByText('Email and password')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByTestId('account-row'));
+    expect(await screen.findByTestId('account-card')).toHaveTextContent(
+      /Email and password/,
+    );
+    await fireEvent.press(screen.getByTestId('header-back'));
+
+    await fireEvent.press(screen.getByTestId('privacy-row'));
+    await screen.findByTestId('privacy-card');
     expect(screen.getByTestId('privacy-card')).toHaveTextContent(
       /does not record videos, messages, passwords/,
     );
     expect(screen.getByTestId('privacy-card')).toHaveTextContent(
       /daily screen time, and its most-used apps/,
     );
-    expect(screen.getByTestId('app-version')).toHaveTextContent(
+    await fireEvent.press(screen.getByTestId('header-back'));
+
+    await fireEvent.press(screen.getByTestId('about-row'));
+    expect(await screen.findByTestId('app-version')).toHaveTextContent(
       `Version ${APP_VERSION}`,
     );
   });
 
   test('goes back to the home screen', async () => {
     await openSettings();
-    await fireEvent.press(screen.getByTestId('header-back'));
+    await fireEvent.press(screen.getByTestId('tab-home'));
     expect(await screen.findByTestId('parent-home')).toBeOnTheScreen();
   });
 });
@@ -151,8 +162,8 @@ describe('delete account', () => {
   test('a Google account confirms with Google instead of a password', async () => {
     authMock.setUser('google.user@gmail.com', 'Google User', 'google.com');
     await renderApp({ role: 'parent' });
-    await fireEvent.press(await screen.findByTestId('settings-button'));
-    expect(await screen.findByText('Google')).toBeOnTheScreen();
+    await fireEvent.press(await screen.findByTestId('tab-settings'));
+    expect(await screen.findByText('Signed in with Google')).toBeOnTheScreen();
     await startDelete();
     expect(screen.queryByTestId('delete-password-input')).toBeNull();
     await fireEvent.press(screen.getByTestId('delete-confirm'));
