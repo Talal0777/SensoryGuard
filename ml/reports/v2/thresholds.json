@@ -1,0 +1,32 @@
+{
+  "tfidf_baseline": {
+    "thresholds": [
+      0.25,
+      0.3,
+      0.6,
+      0.525
+    ],
+    "validation_macro_f1": 0.8378279277560756,
+    "validation_macro_f1_argmax": 0.8124545947123549
+  },
+  "mbert": {
+    "thresholds": [
+      0.4,
+      0.15,
+      0.675,
+      0.125
+    ],
+    "validation_macro_f1": 0.8476470364788629,
+    "validation_macro_f1_argmax": 0.8363082938286525
+  },
+  "xlmr": {
+    "thresholds": [
+      0.1,
+      0.1,
+      0.575,
+      0.825
+    ],
+    "validation_macro_f1": 0.8333829708460458,
+    "validation_macro_f1_argmax": 0.793803863869718
+  }
+}
