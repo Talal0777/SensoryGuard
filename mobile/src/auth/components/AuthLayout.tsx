@@ -1,8 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import { Logo, ScreenContainer } from '../../shared/components';
-import { spacing, typography } from '../../theme';
+import { HeroScreen, Logo, TEXT_CIRCLES } from '../../shared/components';
+import { colors, spacing, typography } from '../../theme';
 
 type Props = {
   title: string;
@@ -13,9 +12,6 @@ type Props = {
   testID?: string;
 };
 
-/** Space kept between the focused field and the top of the keyboard. */
-const KEYBOARD_GAP = 96;
-
 /** Shared layout for login, sign-up and password reset screens. */
 export function AuthLayout({
   title,
@@ -25,48 +21,46 @@ export function AuthLayout({
   testID,
 }: Props) {
   return (
-    <ScreenContainer padded={false}>
-      {/* Scrolls the focused field above the keyboard, with room for the
-          error text and the next button underneath it. */}
-      <KeyboardAwareScrollView
-        testID={testID}
-        style={styles.flex}
-        contentContainerStyle={styles.content}
-        bottomOffset={KEYBOARD_GAP}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.header}>
-          <Logo size={48} />
+    <HeroScreen
+      testID={testID}
+      keyboardAware
+      circles={TEXT_CIRCLES}
+      header={
+        <>
+          <View style={styles.logo}>
+            <Logo size={40} />
+          </View>
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.subtitle}>{subtitle}</Text>
-        </View>
-        {children}
-        {footer ? <View style={styles.footer}>{footer}</View> : null}
-      </KeyboardAwareScrollView>
-    </ScreenContainer>
+        </>
+      }
+    >
+      {children}
+      {footer ? <View style={styles.footer}>{footer}</View> : null}
+    </HeroScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  content: {
-    flexGrow: 1,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
-  },
-  header: {
-    marginTop: spacing.md,
-    marginBottom: spacing.xl,
+  logo: {
+    width: 60,
+    height: 60,
+    borderRadius: 20,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: spacing.sm,
   },
   title: {
     ...typography.title,
+    fontSize: 32,
+    lineHeight: 40,
+    color: colors.textOnPrimary,
     marginTop: spacing.md,
   },
   subtitle: {
     ...typography.body,
+    color: colors.textOnPrimarySoft,
     marginTop: spacing.xs,
   },
   footer: {

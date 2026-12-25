@@ -6,13 +6,16 @@ export const spacing = {
   lg: 24,
   xl: 32,
   xxl: 48,
+  /** Space between the screen edge and the content. */
+  screen: 20,
 } as const;
 
 /** Corner radius scale. */
 export const radius = {
   sm: 8,
-  md: 12,
-  lg: 16,
+  md: 14,
+  lg: 18,
   xl: 24,
+  sheet: 32,
   pill: 999,
 } as const;

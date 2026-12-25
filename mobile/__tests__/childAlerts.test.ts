@@ -2,7 +2,7 @@ import {
   getChildAlerts,
   NO_CONTACT_WARNING_MS,
 } from '../src/parent/childAlerts';
-import { summarize } from '../src/parent/screens/ParentHomeScreen';
+import { summarize } from '../src/parent/screens/AlertsScreen';
 import type { ChildRecord } from '../src/pairing/types';
 
 const NOW = 1_800_000_000_000;
@@ -86,18 +86,21 @@ describe('getChildAlerts', () => {
   });
 });
 
-describe('home screen summary', () => {
+describe('alerts summary', () => {
   test.each([
-    [[], 'Add your child to start protecting their phone on YouTube Shorts.'],
-    [
-      [child({ status: 'waiting' })],
-      "Link your child's phone to start protecting it.",
-    ],
-    [[child()], "Your child's phone is protected."],
-    [[child(), child({ id: 'c2' })], 'All 2 phones are protected.'],
+    [[], "Warnings about your children's phones will show here."],
+    [[child({ status: 'waiting' })], 'No warnings right now.'],
+    [[child(), child({ id: 'c2' })], 'No warnings right now.'],
     [
       [child(), child({ id: 'c2', protectionOn: false })],
       '1 phone needs your attention.',
+    ],
+    [
+      [
+        child({ protectionOn: false }),
+        child({ id: 'c2', protectionOn: false }),
+      ],
+      '2 phones need your attention.',
     ],
   ])('%#', (children, text) => {
     expect(summarize(children, NOW)).toBe(text);

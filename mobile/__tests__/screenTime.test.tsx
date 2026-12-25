@@ -56,43 +56,49 @@ async function seedToday(data: Record<string, unknown>) {
   });
 }
 
-async function openDetail() {
+async function openReports() {
   await renderApp({ role: 'parent', user: PARENT });
-  await fireEvent.press(await screen.findByTestId('child-card-child-1'));
-  await screen.findByTestId('child-detail');
+  await screen.findByTestId('child-switcher');
+  await fireEvent.press(screen.getByTestId('tab-reports'));
+  await screen.findByTestId('reports');
 }
 
 describe('screen time for the parent', () => {
-  test("the child card shows today's screen time", async () => {
+  test("Home shows today's screen time", async () => {
     await seedChild();
     await seedToday({ seen: 3, hidden: 0, screenTimeMs: 2 * HOUR + 15 * MIN });
     await renderApp({ role: 'parent', user: PARENT });
-    expect(
-      await screen.findByTestId('child-screen-time-child-1'),
-    ).toHaveTextContent('Screen time: 2 h 15 min');
+    expect(await screen.findByTestId('home-screen-time')).toHaveTextContent(
+      '2 h 15 min',
+    );
+    expect(screen.getByTestId('home-screen-limit')).toHaveTextContent(
+      'No daily limit',
+    );
   });
 
-  test('details show the total, the most-used apps and the limit', async () => {
+  test('Reports show the total, the most-used apps and the limit', async () => {
     await seedChild({ screenTimeLimit: 180 });
     await seedToday({
       screenTimeMs: 2 * HOUR,
       topApps: [app('TikTok', 20 * MIN), app('YouTube', 70 * MIN)],
     });
-    await openDetail();
-    expect(screen.getByTestId('detail-screen-today')).toHaveTextContent('2 h');
-    expect(screen.getByTestId('detail-screen-limit')).toHaveTextContent(
-      '1 h left of 3 h today.',
+    await openReports();
+    expect(screen.getByTestId('report-screen-today')).toHaveTextContent('2 h');
+    expect(screen.getByTestId('report-screen-left')).toHaveTextContent('1 h');
+    // Longest first, each with its first letter as a picture.
+    expect(screen.getByTestId('top-apps')).toHaveTextContent(
+      /YouTube1 h 10 min.*TikTok20 min$/,
     );
-    const apps = screen.getByTestId('detail-top-apps');
-    expect(apps).toHaveTextContent(/^YouTube1 h 10 minTikTok20 min$/);
   });
 
   test('says when the screen time limit is reached', async () => {
     await seedChild({ screenTimeLimit: 60 });
     await seedToday({ screenTimeMs: 65 * MIN });
-    await openDetail();
-    expect(screen.getByTestId('detail-screen-limit')).toHaveTextContent(
-      /Daily limit of 1 h reached/,
+    await openReports();
+    expect(screen.getByTestId('report-screen-left')).toHaveTextContent('0 min');
+    await fireEvent.press(screen.getByTestId('tab-home'));
+    expect(screen.getByTestId('home-screen-limit')).toHaveTextContent(
+      'Daily limit of 1 h reached',
     );
   });
 
@@ -107,22 +113,21 @@ describe('screen time for the parent', () => {
         screenTimeMs: 30 * MIN,
       });
     });
-    await openDetail();
+    await openReports();
     expect(screen.getByTestId(`screen-chart-${days[0]}`)).toHaveTextContent(
       /^3\.0h/,
     );
     expect(screen.getByTestId(`screen-chart-${days[6]}`)).toHaveTextContent(
       '30mToday',
     );
-    expect(screen.getByTestId('screen-chart-total')).toHaveTextContent(
-      'Average 30 min a day',
-    );
+    expect(screen.getByTestId('week-average')).toHaveTextContent('30 min');
   });
 
   test('sets a daily screen time limit', async () => {
     await seedChild();
-    await openDetail();
-    await fireEvent.press(screen.getByTestId('screen-limit-120'));
+    await openReports();
+    await fireEvent.press(screen.getByTestId('change-limit'));
+    await fireEvent.press(await screen.findByTestId('screen-limit-120'));
     expect(firestoreMock.get(CHILD_PATH)!.screenTimeLimit).toBe(120);
     await fireEvent.press(screen.getByTestId('screen-limit-0'));
     expect(firestoreMock.get(CHILD_PATH)!.screenTimeLimit).toBe(0);
@@ -130,12 +135,15 @@ describe('screen time for the parent', () => {
 
   test('explains when usage access is off on the phone', async () => {
     await seedChild({ usageAccessOn: false });
-    await openDetail();
-    expect(screen.getByTestId('detail-screen-time')).toHaveTextContent(
+    await openReports();
+    expect(screen.getByTestId('screen-time-off')).toHaveTextContent(
       /Screen time is not measured yet/,
     );
+    await fireEvent.press(screen.getByTestId('tab-home'));
+    expect(screen.getByTestId('home-screen-time-off')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('tile-protection'));
     expect(
-      screen.getByTestId('detail-alert-usage-access-off'),
+      await screen.findByTestId('detail-alert-usage-access-off'),
     ).toBeOnTheScreen();
   });
 });

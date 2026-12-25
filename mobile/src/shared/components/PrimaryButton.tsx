@@ -54,7 +54,8 @@ export function PrimaryButton({
 
 const styles = StyleSheet.create({
   button: {
-    height: 56,
+    minHeight: 56,
+    paddingVertical: spacing.sm,
     borderRadius: radius.lg,
     backgroundColor: colors.primary,
     alignItems: 'center',
@@ -69,5 +70,6 @@ const styles = StyleSheet.create({
   },
   label: {
     ...typography.button,
+    textAlign: 'center',
   },
 });

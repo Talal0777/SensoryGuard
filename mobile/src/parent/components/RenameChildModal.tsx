@@ -1,13 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import {
   FormMessage,
   PrimaryButton,
@@ -71,45 +64,46 @@ export function RenameChildModal({
       animationType="fade"
       onRequestClose={onCancel}
       statusBarTranslucent
+      navigationBarTranslucent
     >
-      <KeyboardAvoidingView
-        style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={onCancel}
-          accessibilityLabel="Close"
-        />
-        <View style={styles.dialog} testID="rename-dialog">
-          <Text style={styles.title}>Rename child</Text>
-          <TextField
-            testID="rename-input"
-            label="Child's name"
-            value={name}
-            onChangeText={text => {
-              setName(text);
-              setError(null);
-            }}
-            maxLength={MAX_CHILD_NAME_LENGTH}
-            autoCapitalize="words"
-            autoFocus
-            returnKeyType="done"
-            onSubmitEditing={save}
-          />
-          <FormMessage message={error} testID="rename-error" />
-          <PrimaryButton
-            testID="rename-save"
-            title="Save"
-            onPress={save}
-            loading={saving}
-          />
-          <SecondaryButton
-            testID="rename-cancel"
-            title="Cancel"
+      {/* Android does not resize dialogs: this keeps the buttons visible. */}
+      <KeyboardAvoidingView style={styles.backdrop} behavior="padding">
+        <View style={styles.center}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
             onPress={onCancel}
-            style={styles.cancel}
+            accessibilityLabel="Close"
           />
+          <View style={styles.dialog} testID="rename-dialog">
+            <Text style={styles.title}>Rename child</Text>
+            <TextField
+              testID="rename-input"
+              label="Child's name"
+              value={name}
+              onChangeText={text => {
+                setName(text);
+                setError(null);
+              }}
+              maxLength={MAX_CHILD_NAME_LENGTH}
+              autoCapitalize="words"
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={save}
+            />
+            <FormMessage message={error} testID="rename-error" />
+            <PrimaryButton
+              testID="rename-save"
+              title="Save"
+              onPress={save}
+              loading={saving}
+            />
+            <SecondaryButton
+              testID="rename-cancel"
+              title="Cancel"
+              onPress={onCancel}
+              style={styles.cancel}
+            />
+          </View>
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -119,9 +113,13 @@ export function RenameChildModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
+    backgroundColor: colors.backdrop,
+  },
+  // The padding is here: KeyboardAvoidingView replaces its own.
+  center: {
+    flex: 1,
     justifyContent: 'center',
     padding: spacing.lg,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
   },
   dialog: {
     padding: spacing.lg,

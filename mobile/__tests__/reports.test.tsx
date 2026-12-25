@@ -1,5 +1,4 @@
 import { act, screen } from '@testing-library/react-native';
-import { formatTodayCounts } from '../src/parent/components/ChildCard';
 import { dayKey } from '../src/reports/dayKey';
 import {
   firestoreMock,
@@ -48,6 +47,11 @@ async function seedToday(seen: number, hidden: number) {
   });
 }
 
+async function expectCounts(seen: string, hidden: string) {
+  expect(await screen.findByTestId('home-seen')).toHaveTextContent(seen);
+  expect(screen.getByTestId('home-hidden')).toHaveTextContent(hidden);
+}
+
 describe('parent: daily Shorts counts', () => {
   beforeEach(async () => {
     await renderApp({ role: 'parent', user: PARENT });
@@ -56,28 +60,20 @@ describe('parent: daily Shorts counts', () => {
   test("shows today's counts from the child's phone", async () => {
     await seedLinkedChild();
     await seedToday(14, 2);
-    expect(await screen.findByTestId('child-today-child-1')).toHaveTextContent(
-      'Today: 14 Shorts · 2 hidden',
-    );
+    await expectCounts('14', '2');
   });
 
-  test('says so when there are no Shorts yet today', async () => {
+  test('shows zero when there are no Shorts yet today', async () => {
     await seedLinkedChild();
-    expect(await screen.findByTestId('child-today-child-1')).toHaveTextContent(
-      'Today: no Shorts yet',
-    );
+    await expectCounts('0', '0');
   });
 
   test('updates live as the phone reports more', async () => {
     await seedLinkedChild();
     await seedToday(1, 0);
-    expect(await screen.findByTestId('child-today-child-1')).toHaveTextContent(
-      'Today: 1 Short · 0 hidden',
-    );
+    await expectCounts('1', '0');
     await seedToday(2, 1);
-    expect(screen.getByTestId('child-today-child-1')).toHaveTextContent(
-      'Today: 2 Shorts · 1 hidden',
-    );
+    await expectCounts('2', '1');
   });
 
   test("ignores other days' counts", async () => {
@@ -88,9 +84,7 @@ describe('parent: daily Shorts counts', () => {
         hidden: 9,
       });
     });
-    expect(await screen.findByTestId('child-today-child-1')).toHaveTextContent(
-      'Today: no Shorts yet',
-    );
+    await expectCounts('0', '0');
   });
 
   test('a child waiting to be linked shows no counts', async () => {
@@ -105,7 +99,7 @@ describe('parent: daily Shorts counts', () => {
       });
     });
     expect(await screen.findByText('Waiting to link')).toBeOnTheScreen();
-    expect(screen.queryByTestId('child-today-child-1')).toBeNull();
+    expect(screen.queryByTestId('home-seen')).toBeNull();
   });
 });
 
@@ -119,13 +113,13 @@ describe('parent: protection turned off', () => {
       protectionOn: false,
       protectionChangedAt: timestampIn(-5 * MIN),
     });
-    const warning = await screen.findByTestId('child-alert-child-1');
+    const warning = await screen.findByTestId('home-alert');
     expect(warning).toHaveTextContent('Protection turned off 5 min ago');
   });
 
   test('warns even without a time', async () => {
     await seedLinkedChild({ protectionOn: false });
-    expect(await screen.findByTestId('child-alert-child-1')).toHaveTextContent(
+    expect(await screen.findByTestId('home-alert')).toHaveTextContent(
       /Protection is turned off/,
     );
   });
@@ -133,32 +127,24 @@ describe('parent: protection turned off', () => {
   test('no warning while protection is on or not reported yet', async () => {
     await seedLinkedChild({ protectionOn: true });
     await screen.findByText('Online');
-    expect(screen.queryByTestId('child-alert-child-1')).toBeNull();
+    expect(screen.queryByTestId('home-alert')).toBeNull();
 
     await seedLinkedChild({});
-    expect(screen.queryByTestId('child-alert-child-1')).toBeNull();
+    expect(screen.queryByTestId('home-alert')).toBeNull();
   });
 
   test('the warning goes away when protection is switched back on', async () => {
     await seedLinkedChild({ protectionOn: false });
-    await screen.findByTestId('child-alert-child-1');
+    await screen.findByTestId('home-alert');
     await seedLinkedChild({
       protectionOn: true,
       protectionChangedAt: timestampIn(0),
     });
-    expect(screen.queryByTestId('child-alert-child-1')).toBeNull();
+    expect(screen.queryByTestId('home-alert')).toBeNull();
   });
 });
 
 describe('formatting', () => {
-  test.each([
-    [{ seen: 0, hidden: 0 }, 'Today: no Shorts yet'],
-    [{ seen: 1, hidden: 0 }, 'Today: 1 Short · 0 hidden'],
-    [{ seen: 14, hidden: 2 }, 'Today: 14 Shorts · 2 hidden'],
-  ])('%j → %s', (counts, text) => {
-    expect(formatTodayCounts(counts)).toBe(text);
-  });
-
   test('dayKey uses the local date with leading zeros', () => {
     expect(dayKey(new Date(2026, 0, 5, 23, 59).getTime())).toBe('2026-01-05');
     expect(dayKey(new Date(2026, 11, 17, 0, 1).getTime())).toBe('2026-12-17');

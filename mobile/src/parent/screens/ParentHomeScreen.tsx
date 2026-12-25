@@ -1,225 +1,594 @@
 import React from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../../auth/AuthProvider';
-import { logOut } from '../../auth/authService';
+import { useTabBarSpace } from '../../navigation/TabBar';
+import type { ParentTabScreenProps } from '../../navigation/types';
+import type { ChildRecord } from '../../pairing/types';
+import { formatDuration, formatLimit } from '../../reports/formatDuration';
+import { useTodayCounts } from '../../reports/useTodayCounts';
 import {
   FormMessage,
-  Logo,
+  HeroScreen,
+  Icon,
+  IconBadge,
+  ListRow,
+  PastelCard,
+  PersonAvatar,
   PrimaryButton,
-  ScreenContainer,
-  SecondaryButton,
+  SmoothBar,
+  TEXT_CIRCLES,
+  type IconName,
 } from '../../shared/components';
-import { useRole } from '../../shared/state/RoleProvider';
-import { useChildren } from '../../pairing/useChildren';
-import { useNow } from '../../shared/hooks/useNow';
-import type { ChildRecord } from '../../pairing/types';
-import type { RootScreenProps } from '../../navigation/types';
-import { colors, radius, spacing, typography } from '../../theme';
-import { ChildCard } from '../components/ChildCard';
+import {
+  colors,
+  fonts,
+  pastels,
+  radius,
+  shadows,
+  spacing,
+  typography,
+  type PastelName,
+} from '../../theme';
 import { getChildAlerts } from '../childAlerts';
+import { ChildSwitcher } from '../components/ChildSwitcher';
+import { LinkPhoneCard } from '../components/LinkPhoneCard';
+import { useFamily } from '../FamilyProvider';
 
-/** Material "settings" icon (Apache License 2.0). */
-const GEAR_PATH =
-  'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z';
+type Props = ParentTabScreenProps<'Home'>;
 
-/** "All phones are protected" / "1 phone needs your attention". */
-export function summarize(children: ChildRecord[], nowMs: number): string {
-  if (children.length === 0) {
-    return 'Add your child to start protecting their phone on YouTube Shorts.';
+/** The selected child today, with shortcuts to the limits and the phone. */
+export function ParentHomeScreen({ navigation }: Props) {
+  const { loading, error, selected } = useFamily();
+
+  if (loading || !selected) {
+    return (
+      <Welcome
+        loading={loading}
+        error={error}
+        onAddChild={() => navigation.navigate('AddChild')}
+      />
+    );
   }
-  const linked = children.filter(child => child.status === 'connected');
-  if (linked.length === 0) {
-    return "Link your child's phone to start protecting it.";
-  }
-  const needAttention = linked.filter(
-    child => getChildAlerts(child, nowMs).length > 0,
-  ).length;
-  if (needAttention > 0) {
-    return needAttention === 1
-      ? '1 phone needs your attention.'
-      : `${needAttention} phones need your attention.`;
-  }
-  return linked.length === 1
-    ? "Your child's phone is protected."
-    : `All ${linked.length} phones are protected.`;
-}
-
-export function ParentHomeScreen({
-  navigation,
-}: RootScreenProps<'ParentHome'>) {
-  const { profile } = useAuth();
-  const { resetRole } = useRole();
-  const { children, loading, error } = useChildren(profile?.uid);
-  // Refresh "Online" / "Last seen" labels every 15 seconds.
-  const nowMs = useNow(15 * 1000);
-
-  const firstName = profile?.displayName?.trim().split(/\s+/)[0];
-
-  const openChild = (child: ChildRecord) =>
-    navigation.navigate('ChildDetail', { childId: child.id });
-
-  const handleResetRole = async () => {
-    await logOut().catch(() => undefined);
-    await resetRole();
-  };
-
-  return (
-    <ScreenContainer padded={false}>
-      <ScrollView
-        contentContainerStyle={styles.content}
-        testID="parent-home"
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.topBar}>
-          <Logo size={40} />
-          <Pressable
-            testID="settings-button"
-            onPress={() => navigation.navigate('Settings')}
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-            hitSlop={12}
-            style={({ pressed }) => [
-              styles.iconButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Svg width={24} height={24} viewBox="0 0 24 24">
-              <Path d={GEAR_PATH} fill={colors.textSecondary} />
-            </Svg>
-          </Pressable>
-        </View>
-
-        <View style={styles.header}>
-          <Text style={styles.title}>
-            {firstName ? `Hi, ${firstName}` : 'Welcome'}
-          </Text>
-          <Text style={styles.subtitle} testID="home-summary">
-            {loading ? ' ' : summarize(children, nowMs)}
-          </Text>
-        </View>
-
-        <Text style={styles.sectionTitle}>Your children</Text>
-
-        <FormMessage message={error} testID="children-error" />
-
-        {loading ? (
-          <ActivityIndicator
-            color={colors.primary}
-            style={styles.loader}
-            testID="children-loading"
-          />
-        ) : children.length === 0 ? (
-          <View style={styles.empty} testID="children-empty">
-            <Text style={styles.emptyTitle}>No children yet</Text>
-            <Text style={styles.emptyText}>
-              Tap "Add child", then scan the code with your child's phone.
-            </Text>
-          </View>
-        ) : (
-          children.map(child => (
-            <ChildCard
-              key={child.id}
-              child={child}
-              parentUid={profile?.uid}
-              nowMs={nowMs}
-              onOpen={openChild}
-            />
-          ))
-        )}
-
-        <PrimaryButton
-          testID="add-child-button"
-          title="Add child"
-          onPress={() => navigation.navigate('AddChild')}
-          style={styles.addButton}
-        />
-
-        {__DEV__ ? (
-          <SecondaryButton
-            testID="reset-role-button"
-            title="Change role (development build)"
-            onPress={handleResetRole}
-            style={styles.devButton}
-          />
-        ) : null}
-      </ScrollView>
-    </ScreenContainer>
+  return selected.status === 'connected' ? (
+    // The key starts fresh for each child, so numbers never mix.
+    <LinkedChild key={selected.id} child={selected} navigation={navigation} />
+  ) : (
+    <WaitingChild key={selected.id} child={selected} navigation={navigation} />
   );
 }
 
+/** Home before any child is added (and while the children load). */
+function Welcome({
+  loading,
+  error,
+  onAddChild,
+}: {
+  loading: boolean;
+  error: string | null;
+  onAddChild: () => void;
+}) {
+  const { profile } = useAuth();
+  const bottomSpace = useTabBarSpace();
+  const firstName = profile?.displayName?.trim().split(/\s+/)[0];
+
+  return (
+    <HeroScreen
+      testID="parent-home"
+      circles={TEXT_CIRCLES}
+      bottomSpace={bottomSpace}
+      header={
+        <View style={styles.welcome}>
+          <Text style={styles.welcomeTitle}>
+            {firstName ? `Hi, ${firstName}` : 'Welcome'}
+          </Text>
+          <Text style={styles.welcomeText}>
+            Keep your children safer on YouTube Shorts.
+          </Text>
+        </View>
+      }
+    >
+      <FormMessage message={error} testID="children-error" />
+      {loading ? (
+        <ActivityIndicator
+          color={colors.primary}
+          size="large"
+          style={styles.loader}
+          testID="children-loading"
+        />
+      ) : error ? null : (
+        <View style={styles.empty} testID="children-empty">
+          <View style={styles.people}>
+            <PersonAvatar look="boy" background={pastels.pink.to} size={88} />
+            <View style={styles.secondPerson}>
+              <PersonAvatar
+                look="girl"
+                background={pastels.lavender.to}
+                size={88}
+              />
+            </View>
+          </View>
+          <Text style={styles.emptyTitle}>No children yet</Text>
+          <Text style={styles.emptyText}>
+            Add your child, then scan the code with their phone to start
+            protecting it.
+          </Text>
+          <PrimaryButton
+            testID="add-first-child-button"
+            title="Add child"
+            onPress={onAddChild}
+            style={styles.emptyButton}
+          />
+        </View>
+      )}
+    </HeroScreen>
+  );
+}
+
+type ChildProps = {
+  child: ChildRecord;
+  navigation: Props['navigation'];
+};
+
+/** A child whose phone is not linked (yet, or any more). */
+function WaitingChild({ child, navigation }: ChildProps) {
+  const { error } = useFamily();
+  const bottomSpace = useTabBarSpace();
+  return (
+    <HeroScreen
+      testID="parent-home"
+      bottomSpace={bottomSpace}
+      header={
+        <>
+          <ChildSwitcher child={child} variant="card" />
+          <Text style={styles.waitingTitle}>Almost there</Text>
+          <Text style={styles.heroCaption}>
+            {`${child.name}'s phone is not linked yet.`}
+          </Text>
+        </>
+      }
+    >
+      <FormMessage message={error} testID="children-error" />
+      <LinkPhoneCard
+        childName={child.name}
+        onShowCode={() =>
+          navigation.navigate('AddChild', {
+            childId: child.id,
+            childName: child.name,
+          })
+        }
+      />
+      <View style={styles.waitingRow}>
+        <ListRow
+          testID="child-details-row"
+          icon="edit"
+          title="Rename or remove"
+          subtitle={`Change ${child.name}'s name, or remove this child`}
+          arrow
+          onPress={() =>
+            navigation.navigate('ChildDetail', { childId: child.id })
+          }
+        />
+      </View>
+    </HeroScreen>
+  );
+}
+
+function LinkedChild({ child, navigation }: ChildProps) {
+  const { parentUid, nowMs, error } = useFamily();
+  const bottomSpace = useTabBarSpace();
+  const today = useTodayCounts(parentUid, child.id, true, nowMs);
+  const alerts = getChildAlerts(child, nowMs);
+
+  const openLimits = () => navigation.navigate('Limits', { childId: child.id });
+  const shortsLeft = Math.max(0, child.dailyLimit - (today?.seen ?? 0));
+
+  return (
+    <HeroScreen
+      testID="parent-home"
+      bottomSpace={bottomSpace}
+      headerStyle={styles.linkedHeader}
+      sheetStyle={styles.linkedSheet}
+      header={
+        <>
+          <ChildSwitcher child={child} variant="card" />
+          <ScreenTimeToday
+            child={child}
+            screenTimeMs={today ? today.screenTimeMs : null}
+          />
+        </>
+      }
+    >
+      <View style={styles.stats}>
+        <Stat
+          icon="shorts"
+          value={today ? String(today.seen) : '–'}
+          label="Shorts watched"
+          testID="home-seen"
+        />
+        <Stat
+          icon="hidden"
+          value={today ? String(today.hidden) : '–'}
+          label="Hidden"
+          testID="home-hidden"
+        />
+        <Stat
+          icon="check"
+          value={
+            child.dailyLimit === 0
+              ? 'No limit'
+              : today
+              ? String(shortsLeft)
+              : '–'
+          }
+          label={child.dailyLimit === 0 ? 'Shorts a day' : 'Shorts left'}
+          testID="home-left"
+        />
+      </View>
+
+      <FormMessage message={error} testID="children-error" />
+
+      {alerts.length > 0 ? (
+        <PastelCard
+          tone={alerts[0].tone === 'danger' ? 'pink' : 'orange'}
+          style={styles.alert}
+          testID="home-alert"
+          onPress={() => navigation.navigate('Alerts')}
+          accessibilityLabel={alerts[0].title}
+          accessibilityHint="Opens alerts"
+        >
+          <IconBadge
+            icon="warning"
+            color={alerts[0].tone === 'danger' ? colors.danger : colors.warning}
+            size={40}
+          />
+          <View style={styles.alertText}>
+            <Text style={styles.alertTitle}>{alerts[0].title}</Text>
+            {alerts.length > 1 ? (
+              <Text style={styles.alertMore}>
+                {`and ${alerts.length - 1} more`}
+              </Text>
+            ) : null}
+          </View>
+          <Icon name="right" size={20} color={colors.textPrimary} />
+        </PastelCard>
+      ) : null}
+
+      <View style={styles.tiles}>
+        <Tile
+          tone="pink"
+          icon="shorts"
+          title="Shorts limit"
+          value={
+            child.dailyLimit === 0 ? 'No limit' : `${child.dailyLimit} a day`
+          }
+          onPress={openLimits}
+          testID="tile-shorts-limit"
+        />
+        <Tile
+          tone="orange"
+          icon="clock"
+          title="Screen time limit"
+          value={
+            child.screenTimeLimit === 0
+              ? 'No limit'
+              : `${formatLimit(child.screenTimeLimit)} a day`
+          }
+          onPress={openLimits}
+          testID="tile-screen-limit"
+        />
+      </View>
+      <View style={styles.tiles}>
+        <Tile
+          tone="lavender"
+          icon="star"
+          title="Demo mode"
+          value={child.demoMode ? 'On' : 'Off'}
+          onPress={openLimits}
+          testID="tile-demo"
+        />
+        <Tile
+          tone={child.protectionOn === false ? 'pink' : 'green'}
+          icon={child.protectionOn === false ? 'warning' : 'shield'}
+          title="Protection"
+          value={
+            child.protectionOn === null
+              ? 'Not reported yet'
+              : child.protectionOn
+              ? 'On'
+              : 'Off'
+          }
+          onPress={() =>
+            navigation.navigate('ChildDetail', { childId: child.id })
+          }
+          testID="tile-protection"
+        />
+      </View>
+    </HeroScreen>
+  );
+}
+
+/** The large number: today's screen time, and how much is left. */
+function ScreenTimeToday({
+  child,
+  screenTimeMs,
+}: {
+  child: ChildRecord;
+  /** null while loading. */
+  screenTimeMs: number | null;
+}) {
+  if (child.usageAccessOn === false) {
+    return (
+      <View style={styles.today} testID="home-screen-time-off">
+        <Text style={styles.offTitle}>Screen time is off</Text>
+        <Text style={[styles.heroCaption, styles.offText]}>
+          {`Turn it on in the SensoryGuard app on ${child.name}'s phone.`}
+        </Text>
+      </View>
+    );
+  }
+
+  const limitMs = child.screenTimeLimit * 60000;
+  const used = screenTimeMs ?? 0;
+  const percent = limitMs > 0 ? Math.min(100, (used / limitMs) * 100) : 0;
+  return (
+    <View style={styles.today}>
+      <Text
+        style={styles.bigNumber}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        maxFontSizeMultiplier={1.2}
+        testID="home-screen-time"
+      >
+        {screenTimeMs === null ? '–' : formatDuration(screenTimeMs)}
+      </Text>
+      <Text style={styles.heroCaption}>Screen time today</Text>
+      {limitMs > 0 ? (
+        <View style={styles.track}>
+          <SmoothBar percent={percent} style={styles.progress} />
+        </View>
+      ) : null}
+      <Text style={styles.limitText} testID="home-screen-limit">
+        {limitMs === 0
+          ? 'No daily limit'
+          : used >= limitMs
+          ? `Daily limit of ${formatLimit(child.screenTimeLimit)} reached`
+          : `${formatDuration(limitMs - used)} left of ${formatLimit(
+              child.screenTimeLimit,
+            )}`}
+      </Text>
+    </View>
+  );
+}
+
+function Stat({
+  icon,
+  value,
+  label,
+  testID,
+}: {
+  icon: IconName;
+  value: string;
+  label: string;
+  testID: string;
+}) {
+  return (
+    <View style={styles.stat} accessible>
+      <Icon name={icon} />
+      <Text
+        style={styles.statValue}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        testID={testID}
+      >
+        {value}
+      </Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function Tile({
+  tone,
+  icon,
+  title,
+  value,
+  onPress,
+  testID,
+}: {
+  tone: PastelName;
+  icon: IconName;
+  title: string;
+  value: string;
+  onPress: () => void;
+  testID: string;
+}) {
+  const { ink } = pastels[tone];
+  return (
+    <PastelCard
+      tone={tone}
+      style={styles.tile}
+      onPress={onPress}
+      accessibilityLabel={`${title}, ${value}`}
+      testID={testID}
+    >
+      <IconBadge icon={icon} color={ink} />
+      <View style={styles.tileText}>
+        <Text style={styles.tileTitle}>{title}</Text>
+        <Text style={[styles.tileValue, { color: ink }]}>{value}</Text>
+      </View>
+    </PastelCard>
+  );
+}
+
+/** How far the numbers card reaches up into the navy header. */
+const STATS_OVERLAP = 60;
+
 const styles = StyleSheet.create({
-  content: {
-    flexGrow: 1,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
+  welcome: {
+    paddingTop: spacing.xl,
+    paddingRight: 72,
   },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: spacing.sm,
-  },
-  iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pressed: {
-    backgroundColor: colors.surface,
-  },
-  header: {
-    marginTop: spacing.md,
-    marginBottom: spacing.xl,
-  },
-  title: {
+  welcomeTitle: {
     ...typography.title,
+    fontSize: 34,
+    lineHeight: 42,
+    color: colors.textOnPrimary,
   },
-  subtitle: {
+  welcomeText: {
     ...typography.body,
+    color: colors.textOnPrimarySoft,
     marginTop: spacing.xs,
   },
-  sectionTitle: {
-    ...typography.heading,
-    fontSize: 18,
-    marginBottom: spacing.md,
-  },
   loader: {
-    marginVertical: spacing.lg,
+    marginVertical: spacing.xxl,
   },
   empty: {
-    padding: spacing.lg,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: colors.primaryBorder,
-    backgroundColor: colors.primaryLight,
     alignItems: 'center',
-    marginBottom: spacing.md,
+    paddingTop: spacing.md,
+  },
+  people: {
+    flexDirection: 'row',
+  },
+  secondPerson: {
+    marginLeft: -20,
   },
   emptyTitle: {
-    ...typography.label,
-    color: colors.primary,
+    ...typography.heading,
+    marginTop: spacing.md,
   },
   emptyText: {
     ...typography.body,
-    fontSize: 15,
     textAlign: 'center',
     marginTop: spacing.xs,
+    marginHorizontal: spacing.md,
   },
-  addButton: {
+  emptyButton: {
+    alignSelf: 'stretch',
+    marginTop: spacing.lg,
+  },
+  waitingTitle: {
+    ...typography.title,
+    color: colors.textOnPrimary,
+    textAlign: 'center',
+    marginTop: spacing.lg,
+  },
+  waitingRow: {
+    marginTop: 12,
+  },
+  linkedHeader: {
+    paddingBottom: radius.sheet + STATS_OVERLAP + spacing.sm,
+  },
+  linkedSheet: {
+    paddingTop: 0,
+  },
+  today: {
+    alignItems: 'center',
+    marginTop: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  bigNumber: {
+    ...typography.display,
+    color: colors.textOnPrimary,
+    textAlign: 'center',
+  },
+  offTitle: {
+    ...typography.title,
+    color: colors.textOnPrimary,
+    textAlign: 'center',
+  },
+  offText: {
+    marginHorizontal: 44,
+  },
+  heroCaption: {
+    ...typography.body,
+    fontSize: 15,
+    color: colors.textOnPrimarySoft,
+    textAlign: 'center',
+  },
+  track: {
+    width: '80%',
+    height: 10,
+    borderRadius: 5,
+    marginTop: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    overflow: 'hidden',
+  },
+  progress: {
+    height: '100%',
+    borderRadius: 5,
+    backgroundColor: colors.accent,
+  },
+  limitText: {
+    fontFamily: fonts.semiBold,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.textOnPrimary,
+    textAlign: 'center',
     marginTop: spacing.sm,
   },
-  devButton: {
-    marginTop: spacing.xl,
+  stats: {
+    flexDirection: 'row',
+    marginTop: -STATS_OVERLAP,
+    marginBottom: 12,
+    paddingVertical: 14,
+    borderRadius: radius.xl,
+    backgroundColor: colors.white,
+    ...shadows.card,
+  },
+  stat: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: spacing.xs,
+  },
+  statValue: {
+    fontFamily: fonts.extraBold,
+    fontSize: 20,
+    lineHeight: 26,
+    color: colors.textPrimary,
+    marginTop: spacing.xs,
+  },
+  statLabel: {
+    ...typography.caption,
+    textAlign: 'center',
+  },
+  alert: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+    paddingVertical: 12,
+  },
+  alertText: {
+    flex: 1,
+    marginHorizontal: 12,
+  },
+  alertTitle: {
+    ...typography.label,
+  },
+  alertMore: {
+    ...typography.caption,
+    color: colors.textPrimary,
+  },
+  tiles: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 12,
+  },
+  tile: {
+    flex: 1,
+    minHeight: 150,
+    justifyContent: 'space-between',
+  },
+  tileText: {
+    marginTop: 12,
+  },
+  tileTitle: {
+    ...typography.label,
+    fontSize: 17,
+  },
+  tileValue: {
+    fontFamily: fonts.semiBold,
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 2,
   },
 });

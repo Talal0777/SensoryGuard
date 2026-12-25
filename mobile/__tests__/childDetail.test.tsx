@@ -41,26 +41,31 @@ async function seedLinkedChild(extra: Record<string, unknown> = {}) {
   });
 }
 
-async function openDetail() {
+/** Opens the app on Home and taps through to another screen. */
+async function openFromHome(testID: string, target: string) {
   await renderApp({ role: 'parent', user: PARENT });
-  await fireEvent.press(await screen.findByTestId('child-card-child-1'));
-  await screen.findByTestId('child-detail');
+  await screen.findByTestId('child-switcher');
+  await fireEvent.press(screen.getByTestId(testID));
+  await screen.findByTestId(target);
+}
+
+const openDetail = () => openFromHome('tile-protection', 'child-detail');
+const openLimits = () => openFromHome('tile-shorts-limit', 'limits');
+
+async function openShortsReport() {
+  await openFromHome('tab-reports', 'reports');
+  await fireEvent.press(screen.getByTestId('section-shorts'));
 }
 
 describe('child details', () => {
-  test("shows the phone's status and today's numbers", async () => {
+  test('shows the phone and its protection', async () => {
     await seedLinkedChild();
-    await act(async () => {
-      firestoreMock.seed(`${CHILD_PATH}/days/${dayKey(Date.now())}`, {
-        seen: 9,
-        hidden: 2,
-      });
-    });
     await openDetail();
     expect(screen.getByTestId('detail-name')).toHaveTextContent('Ali');
     expect(screen.getByText('Online')).toBeOnTheScreen();
-    expect(screen.getByTestId('detail-seen-today')).toHaveTextContent('9');
-    expect(screen.getByTestId('detail-hidden-today')).toHaveTextContent('2');
+    expect(screen.getByTestId('detail-phone')).toHaveTextContent(
+      /Xiaomi Redmi 12/,
+    );
     expect(screen.getByTestId('detail-protection')).toHaveTextContent('On');
     expect(screen.getByTestId('detail-uninstall-protection')).toHaveTextContent(
       'On',
@@ -80,7 +85,7 @@ describe('child details', () => {
         hidden: 0,
       });
     });
-    await openDetail();
+    await openShortsReport();
     expect(screen.getByTestId(`week-chart-${days[0]}`)).toHaveTextContent(
       /^5[A-Z][a-z]{2}$/,
     );
@@ -90,9 +95,11 @@ describe('child details', () => {
     expect(screen.getByTestId(`week-chart-${days[6]}`)).toHaveTextContent(
       '3Today',
     );
-    expect(screen.getByTestId('week-chart-total')).toHaveTextContent(
-      '8 this week · 1 hidden',
+    expect(screen.getByTestId('report-seen-today')).toHaveTextContent(
+      '3 Shorts',
     );
+    expect(screen.getByTestId('week-seen')).toHaveTextContent('8');
+    expect(screen.getByTestId('week-hidden')).toHaveTextContent('1');
   });
 
   test('lists every alert with an explanation', async () => {
@@ -116,7 +123,7 @@ describe('child details', () => {
 describe('parent controls', () => {
   test('sets a daily limit', async () => {
     await seedLinkedChild();
-    await openDetail();
+    await openLimits();
     await fireEvent.press(screen.getByTestId('limit-30'));
     expect(firestoreMock.get(CHILD_PATH)!.dailyLimit).toBe(30);
     expect(screen.getByTestId('limit-30')).toHaveProp('accessibilityState', {
@@ -135,15 +142,15 @@ describe('parent controls', () => {
         hidden: 0,
       });
     });
-    await openDetail();
-    expect(screen.getByTestId('detail-limit-progress')).toHaveTextContent(
-      '18 of 30 Shorts left today.',
-    );
+    await openShortsReport();
+    expect(screen.getByTestId('report-shorts-left')).toHaveTextContent('18');
+    await fireEvent.press(screen.getByTestId('tab-home'));
+    expect(screen.getByTestId('home-left')).toHaveTextContent('18');
   });
 
   test('turns demo mode on and off', async () => {
     await seedLinkedChild();
-    await openDetail();
+    await openLimits();
     await fireEvent(
       screen.getByTestId('demo-mode-switch'),
       'valueChange',
@@ -162,7 +169,7 @@ describe('parent controls', () => {
   test('explains when a change could not be saved', async () => {
     const alertSpy = jest.spyOn(Alert, 'alert');
     await seedLinkedChild();
-    await openDetail();
+    await openLimits();
     firestoreMock.failNextCommit('firestore/unavailable');
     await fireEvent.press(screen.getByTestId('limit-60'));
     expect(alertSpy).toHaveBeenLastCalledWith(

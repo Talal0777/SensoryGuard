@@ -12,15 +12,19 @@ import { RoleSelectScreen } from '../onboarding/screens/RoleSelectScreen';
 import { LoginScreen } from '../auth/screens/LoginScreen';
 import { SignUpScreen } from '../auth/screens/SignUpScreen';
 import { ForgotPasswordScreen } from '../auth/screens/ForgotPasswordScreen';
-import { ParentHomeScreen } from '../parent/screens/ParentHomeScreen';
 import { AddChildScreen } from '../parent/screens/AddChildScreen';
 import { ChildDetailScreen } from '../parent/screens/ChildDetailScreen';
-import { SettingsScreen } from '../parent/screens/SettingsScreen';
+import { InfoScreen } from '../parent/screens/InfoScreen';
+import { LimitsScreen } from '../parent/screens/LimitsScreen';
 import { ChildHomeScreen } from '../child/screens/ChildHomeScreen';
 import { ConsentScreen } from '../child/screens/ConsentScreen';
 import { ScanCodeScreen } from '../child/screens/ScanCodeScreen';
+import { ParentTabs } from './ParentTabs';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+
+/** First screens fade in; the screens opened from them slide in. */
+const FADE = { animation: 'fade' } as const;
 
 function useMinimumDelay(ms: number): boolean {
   const [done, setDone] = useState(false);
@@ -37,7 +41,7 @@ function useMinimumDelay(ms: number): boolean {
  *   no role chosen     → RoleSelect
  *   child              → ChildHome, ScanCode, Consent (phone signs in anonymously)
  *   parent, logged out → Login, SignUp, ForgotPassword
- *   parent, logged in  → ParentHome, AddChild, ChildDetail, Settings
+ *   parent, logged in  → ParentTabs, AddChild, ChildDetail, Limits, Info
  * Changing the role or logging in/out switches the screens automatically.
  */
 export function RootNavigator() {
@@ -77,7 +81,7 @@ export function RootNavigator() {
         </Stack.Group>
       ) : !parentSignedIn ? (
         <Stack.Group screenOptions={{ animation: 'slide_from_right' }}>
-          <Stack.Screen name="Login" component={LoginScreen} />
+          <Stack.Screen name="Login" component={LoginScreen} options={FADE} />
           <Stack.Screen name="SignUp" component={SignUpScreen} />
           <Stack.Screen
             name="ForgotPassword"
@@ -86,10 +90,15 @@ export function RootNavigator() {
         </Stack.Group>
       ) : (
         <Stack.Group screenOptions={{ animation: 'slide_from_right' }}>
-          <Stack.Screen name="ParentHome" component={ParentHomeScreen} />
+          <Stack.Screen
+            name="ParentTabs"
+            component={ParentTabs}
+            options={FADE}
+          />
           <Stack.Screen name="AddChild" component={AddChildScreen} />
           <Stack.Screen name="ChildDetail" component={ChildDetailScreen} />
-          <Stack.Screen name="Settings" component={SettingsScreen} />
+          <Stack.Screen name="Limits" component={LimitsScreen} />
+          <Stack.Screen name="Info" component={InfoScreen} />
         </Stack.Group>
       )}
     </Stack.Navigator>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { colors, radius, spacing, typography } from '../../theme';
+import { colors, fonts, radius, spacing, typography } from '../../theme';
 
 type Props = {
   message: string | null;
@@ -34,18 +34,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: spacing.md,
     marginBottom: spacing.md,
-    borderWidth: 1,
   },
   errorBox: {
     backgroundColor: colors.dangerLight,
-    borderColor: colors.dangerBorder,
   },
   successBox: {
     backgroundColor: colors.successLight,
-    borderColor: colors.successBorder,
   },
   text: {
     ...typography.body,
+    fontFamily: fonts.medium,
     fontSize: 14,
     lineHeight: 20,
   },

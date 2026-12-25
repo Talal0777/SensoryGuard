@@ -37,9 +37,7 @@ test('a parent who is logged in goes straight to parent home', async () => {
     user: { email: 'ayesha@example.com', displayName: 'Ayesha Khan' },
   });
   expect(await screen.findByText('Hi, Ayesha')).toBeOnTheScreen();
-  expect(screen.getByTestId('home-summary')).toHaveTextContent(
-    'Add your child to start protecting their phone on YouTube Shorts.',
-  );
+  expect(screen.getByTestId('children-empty')).toBeOnTheScreen();
 });
 
 test('a child device that is not linked yet asks to link to a parent', async () => {

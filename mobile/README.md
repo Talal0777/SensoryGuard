@@ -62,8 +62,9 @@ install, then turn it back on.
 src/
 ├── App.tsx                 root: providers + navigation
 ├── config/                 Google web client ID, app version
-├── navigation/             RootNavigator (decides which screens exist), route types
-├── theme/                  colors, spacing, typography (white + blue)
+├── navigation/             RootNavigator (decides which screens exist), ParentTabs,
+│                           TabBar, route types
+├── theme/                  colors, spacing, typography, shadows (white + navy blue)
 ├── auth/
 │   ├── AuthProvider.tsx    who is logged in (Firebase listener)
 │   ├── authService.ts      all Firebase / Google sign-in calls
@@ -75,23 +76,26 @@ src/
 ├── onboarding/
 │   ├── screens/            SplashScreen, RoleSelectScreen
 │   ├── components/         RoleCard
-│   └── illustrations/      ParentsIllustration, ChildIllustration
+│   └── illustrations/      ParentsIllustration, ChildIllustration, PersonPair
 ├── pairing/                linking a child's phone to a parent, heartbeat, online status
 ├── reports/                daily Shorts counts, screen time and 7-day history
 ├── native/                 interface to the Kotlin protection module
 ├── protection/             child mode: protection status, settings shortcuts and
 │                           disclosures.ts (what the consent screens say)
 ├── parent/
-│   ├── screens/            ParentHomeScreen, AddChildScreen (QR),
-│   │                       ChildDetailScreen, SettingsScreen
-│   ├── components/         ChildCard, WeekChart, RenameChildModal
+│   ├── screens/            tabs: ParentHomeScreen, ReportsScreen, AlertsScreen,
+│   │                       SettingsScreen; also AddChildScreen (QR),
+│   │                       ChildDetailScreen, LimitsScreen, InfoScreen
+│   ├── components/         ChildSwitcher, WeekChart, AlertCard, LinkPhoneCard, ...
+│   ├── FamilyProvider.tsx  the parent's children and which one is selected
+│   ├── describePresence.ts "Online", "Last seen 3 h ago", ...
 │   └── childAlerts.ts      warnings shown to the parent
 ├── child/
 │   ├── screens/            ChildHomeScreen (link / linked), ScanCodeScreen,
 │   │                       ConsentScreen (explains a setup step, asks to agree)
 │   └── components/         ProtectionSetup, QrScanner
 └── shared/
-    ├── components/         buttons, TextField, TextLink, FormMessage, Logo, ...
+    ├── components/         HeroScreen, PastelCard, Icon, buttons, TextField, ...
     ├── hooks/              useNow (a clock for "last seen" and countdowns)
     ├── state/              RoleProvider (parent / child choice)
     ├── storage/            roleStorage
@@ -118,9 +122,15 @@ android/                    native Android project
 | No role chosen | Role select |
 | Child | Child home (link to parent, or setup and today) → Scan code |
 | Parent, logged out | Login → Sign up / Forgot password |
-| Parent, logged in | Parent home → Add child, Child details, Settings |
+| Parent, logged in | Tabs: Home, Reports, Alerts, Settings → Add child, Limits, Child details |
 
 Logging in, logging out or changing the role switches screens automatically.
+
+## Design
+
+Use the colours, text styles and spacing in `src/theme` instead of raw values.
+The font is Figtree (SIL Open Font License), in `android/app/src/main/assets/fonts`.
+Each weight is its own font family, so use `fonts.bold` and not `fontWeight`.
 
 ## Firebase setup
 

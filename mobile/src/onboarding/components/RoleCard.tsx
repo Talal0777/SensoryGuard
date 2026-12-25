@@ -1,10 +1,17 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Path } from 'react-native-svg';
-import { colors, radius, spacing, typography } from '../../theme';
+import { Icon, PastelCard } from '../../shared/components';
+import {
+  colors,
+  radius,
+  spacing,
+  typography,
+  type PastelName,
+} from '../../theme';
 
 type Props = {
   label: string;
+  tone: PastelName;
   selected: boolean;
   onPress: () => void;
   illustration: React.ReactNode;
@@ -14,98 +21,76 @@ type Props = {
 /** Selectable card with an illustration and a label underneath. */
 export function RoleCard({
   label,
+  tone,
   selected,
   onPress,
   illustration,
   testID,
 }: Props) {
   return (
-    <View style={styles.wrapper}>
-      <Pressable
-        testID={testID}
-        onPress={onPress}
-        accessibilityRole="radio"
-        accessibilityLabel={label}
-        accessibilityState={{ checked: selected }}
-        style={({ pressed }) => [
-          styles.card,
-          selected ? styles.cardSelected : styles.cardIdle,
-          pressed && styles.cardPressed,
-        ]}
-      >
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: selected }}
+      style={({ pressed }) => [
+        styles.frame,
+        selected && styles.frameSelected,
+        pressed && styles.pressed,
+      ]}
+    >
+      <PastelCard tone={tone} style={styles.card}>
         {illustration}
-        {selected && (
-          <View
-            style={styles.check}
-            testID={testID ? `${testID}-check` : undefined}
-          >
-            <Svg width={24} height={24} viewBox="0 0 24 24">
-              <Circle cx={12} cy={12} r={12} fill={colors.primary} />
-              <Path
-                d="M7 12.5 L10.5 16 L17 9"
-                stroke={colors.white}
-                strokeWidth={2.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
-              />
-            </Svg>
-          </View>
-        )}
-      </Pressable>
-      <Text style={[styles.label, selected && styles.labelSelected]}>
-        {label}
-      </Text>
-    </View>
+        <Text style={styles.label}>{label}</Text>
+      </PastelCard>
+      {selected ? (
+        <View
+          style={styles.check}
+          testID={testID ? `${testID}-check` : undefined}
+        >
+          <Icon name="check" size={17} color={colors.white} strokeWidth={3} />
+        </View>
+      ) : null}
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
+  frame: {
     flex: 1,
-    alignItems: 'center',
+    borderWidth: 3,
+    borderColor: 'transparent',
+    borderRadius: radius.xl + 6,
+    padding: 3,
   },
-  card: {
-    width: '100%',
-    aspectRatio: 1,
-    borderRadius: radius.xl,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.md,
-  },
-  cardIdle: {
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-    shadowColor: colors.shadow,
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
-  },
-  cardSelected: {
-    backgroundColor: colors.primaryLight,
-    borderWidth: 2,
+  frameSelected: {
     borderColor: colors.primary,
   },
-  cardPressed: {
+  pressed: {
     opacity: 0.85,
+  },
+  card: {
+    minHeight: 180,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
   },
   check: {
     position: 'absolute',
-    top: spacing.sm,
-    right: spacing.sm,
-    width: 24,
-    height: 24,
+    top: 12,
+    right: 12,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   label: {
     ...typography.label,
+    fontSize: 17,
+    textAlign: 'center',
     marginTop: spacing.md,
-  },
-  labelSelected: {
-    color: colors.primary,
-    fontWeight: '600',
   },
 });
