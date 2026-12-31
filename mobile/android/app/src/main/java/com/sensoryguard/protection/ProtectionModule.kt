@@ -1,13 +1,12 @@
 package com.sensoryguard.protection
 
-import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.WritableMap
 
 /**
  * JavaScript bridge for child-mode protection (TurboModule).
@@ -21,7 +20,7 @@ class ProtectionModule(reactContext: ReactApplicationContext) :
     val (seenToday, hiddenToday) = ProtectionStore.todayCounts(context, CloudReporter.today())
     val status =
         Arguments.createMap().apply {
-          putBoolean("accessibilityEnabled", isAccessibilityEnabled(context))
+          putBoolean("accessibilityEnabled", ShortsAccessibilityService.isEnabled(context))
           putBoolean("uninstallProtectionEnabled", UninstallGuard.isActive(context))
           putBoolean("usageAccessEnabled", ScreenTime.hasAccess(context))
           putDouble("screenTimeTodayMs", ScreenTime.todayTotalMs(context).toDouble())
@@ -67,14 +66,32 @@ class ProtectionModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun setLink(familyId: String, childId: String) {
-    ProtectionStore.setLink(reactApplicationContext, familyId, childId)
+  override fun getLink(promise: Promise) = promise.resolve(linkAnswer())
+
+  override fun syncNow(promise: Promise) {
+    CloudReporter.syncNow(reactApplicationContext) { answered ->
+      if (answered) promise.resolve(linkAnswer()) else promise.reject(NO_ANSWER, NO_ANSWER)
+    }
   }
 
-  override fun sendHeartbeat() {
-    // The app was opened: bring everything up to date straight away.
-    CloudReporter.syncFullyNextTime()
-    CloudReporter.heartbeat(reactApplicationContext)
+  override fun linkPhone(code: String, promise: Promise) {
+    CloudReporter.linkPhone(reactApplicationContext, code) { status ->
+      if (status == null) {
+        promise.reject(NO_ANSWER, NO_ANSWER)
+      } else {
+        promise.resolve(linkAnswer(status))
+      }
+    }
+  }
+
+  /** The saved link, or the [problem] that stopped this phone from linking. */
+  private fun linkAnswer(problem: String? = null): WritableMap {
+    val link = ProtectionStore.link(reactApplicationContext)
+    return Arguments.createMap().apply {
+      putString("status", if (link != null) "linked" else problem ?: "unlinked")
+      putString("childId", link?.childId ?: "")
+      putString("childName", link?.childName ?: "")
+    }
   }
 
   private fun startSettings(intent: Intent) {
@@ -91,16 +108,6 @@ class ProtectionModule(reactContext: ReactApplicationContext) :
 
   companion object {
     const val NAME = NativeProtectionSpec.NAME
-
-    /** True if SensoryGuard's accessibility service is switched on. */
-    fun isAccessibilityEnabled(context: Context): Boolean {
-      val expected = ComponentName(context, ShortsAccessibilityService::class.java)
-      val enabled =
-          Settings.Secure.getString(
-              context.contentResolver,
-              Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-          ) ?: return false
-      return enabled.split(':').any { ComponentName.unflattenFromString(it) == expected }
-    }
+    private const val NO_ANSWER = "no_answer"
   }
 }

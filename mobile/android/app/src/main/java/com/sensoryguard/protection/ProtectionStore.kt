@@ -1,6 +1,7 @@
 package com.sensoryguard.protection
 
 import android.content.Context
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -11,7 +12,7 @@ import org.json.JSONObject
  *   - which child this phone is linked to
  *   - the parent's controls (demo mode, daily Shorts and screen time limits)
  *   - today's Shorts counts on this phone
- *   - daily counts not yet sent to the parent
+ *   - daily counts that the server does not have yet
  */
 object ProtectionStore {
   private const val PREFS = "sensoryguard_protection"
@@ -21,48 +22,42 @@ object ProtectionStore {
 
   // ----------------------------------------------------------- parent link
 
-  /** Which child profile this phone is linked to (set by the app). */
-  data class Link(val familyId: String, val childId: String)
+  /** The child this phone is linked to. */
+  data class Link(val childId: String, val childName: String)
 
   fun link(context: Context): Link? {
     val p = prefs(context)
-    val familyId = p.getString(KEY_FAMILY, "") ?: ""
-    val childId = p.getString(KEY_CHILD, "") ?: ""
-    return if (familyId.isEmpty() || childId.isEmpty()) null else Link(familyId, childId)
+    val childId = p.getString(KEY_CHILD, null) ?: return null
+    return Link(childId, p.getString(KEY_CHILD_NAME, null) ?: "")
   }
 
   /**
-   * Saves the link; empty ids mean "not linked". Switching to another link
-   * clears everything that belonged to the old one.
+   * Saves the link; null means "not linked". Linking to another child clears
+   * everything that belonged to the old link. Returns true if it did.
    */
-  fun setLink(context: Context, familyId: String, childId: String) {
+  @Synchronized
+  fun setLink(context: Context, link: Link?): Boolean {
     val current = link(context)
-    if (current?.familyId == familyId && current.childId == childId) return
-    if (current == null && familyId.isEmpty() && childId.isEmpty()) return
-    prefs(context)
-        .edit()
-        .putString(KEY_FAMILY, familyId)
-        .putString(KEY_CHILD, childId)
-        .putInt(KEY_REPORTED_ON, REPORTED_UNKNOWN)
-        .putBoolean(KEY_DEMO_MODE, false)
-        .putInt(KEY_DAILY_LIMIT, 0)
-        .putInt(KEY_SCREEN_TIME_LIMIT, 0)
-        .putLong(KEY_SETTINGS_AT, 0L)
-        .remove(KEY_SCREEN_TIME_DAY)
-        .remove(KEY_PENDING)
-        .apply()
-  }
-
-  /** The protection state last sent to the parent: true, false or null (never). */
-  fun reportedProtection(context: Context): Boolean? =
-      when (prefs(context).getInt(KEY_REPORTED_ON, REPORTED_UNKNOWN)) {
-        1 -> true
-        0 -> false
-        else -> null
-      }
-
-  fun setReportedProtection(context: Context, on: Boolean) {
-    prefs(context).edit().putInt(KEY_REPORTED_ON, if (on) 1 else 0).apply()
+    if (current == link) return false
+    val edit = prefs(context).edit()
+    if (link == null) {
+      edit.remove(KEY_CHILD).remove(KEY_CHILD_NAME)
+    } else {
+      edit.putString(KEY_CHILD, link.childId).putString(KEY_CHILD_NAME, link.childName)
+    }
+    val otherChild = current?.childId != link?.childId
+    if (otherChild) {
+      edit
+          .putBoolean(KEY_DEMO_MODE, false)
+          .putInt(KEY_DAILY_LIMIT, 0)
+          .putInt(KEY_SCREEN_TIME_LIMIT, 0)
+          .putLong(KEY_SETTINGS_AT, 0L)
+          .remove(KEY_SCREEN_TIME_DAY)
+          .remove(KEY_PENDING)
+          .remove(KEY_BATCH)
+    }
+    edit.apply()
+    return otherChild
   }
 
   // ------------------------------------------------------ parent's controls
@@ -77,7 +72,7 @@ object ProtectionStore {
   fun screenTimeLimitMinutes(context: Context): Int =
       prefs(context).getInt(KEY_SCREEN_TIME_LIMIT, 0)
 
-  /** When the controls were last read from Firebase (ms since epoch), 0 if never. */
+  /** When the controls were last read from the server (ms since epoch), 0 if never. */
   fun settingsFetchedAtMs(context: Context): Long = prefs(context).getLong(KEY_SETTINGS_AT, 0L)
 
   fun setParentSettings(
@@ -151,10 +146,9 @@ object ProtectionStore {
 
   // ------------------------------------------------- counts not yet uploaded
 
-  /** Counts waiting to be sent, per day: day -> (seen, hidden). */
-  @Synchronized
-  fun pendingCounts(context: Context): Map<String, Pair<Int, Int>> {
-    val raw = prefs(context).getString(KEY_PENDING, null) ?: return emptyMap()
+  /** Counts per day: day -> (seen, hidden). */
+  private fun readCounts(raw: String?): Map<String, Pair<Int, Int>> {
+    if (raw == null) return emptyMap()
     return try {
       val json = JSONObject(raw)
       json.keys().asSequence().associateWith { day ->
@@ -166,27 +160,57 @@ object ProtectionStore {
     }
   }
 
-  /** Adds to a day's counts (negative values remove what was sent). */
-  @Synchronized
-  fun addPending(context: Context, day: String, seen: Int, hidden: Int) {
-    val counts = pendingCounts(context).toMutableMap()
-    val (oldSeen, oldHidden) = counts[day] ?: Pair(0, 0)
-    val newSeen = (oldSeen + seen).coerceAtLeast(0)
-    val newHidden = (oldHidden + hidden).coerceAtLeast(0)
-    if (newSeen == 0 && newHidden == 0) counts.remove(day) else counts[day] = Pair(newSeen, newHidden)
-    // Keep at most a month of unsent days.
-    val kept = counts.keys.sorted().takeLast(MAX_PENDING_DAYS)
+  private fun writeCounts(counts: Map<String, Pair<Int, Int>>): JSONObject {
     val json = JSONObject()
-    kept.forEach { key ->
-      val (s, h) = counts.getValue(key)
-      json.put(key, JSONArray().put(s).put(h))
-    }
-    prefs(context).edit().putString(KEY_PENDING, json.toString()).apply()
+    counts.forEach { (day, pair) -> json.put(day, JSONArray().put(pair.first).put(pair.second)) }
+    return json
   }
 
-  private const val KEY_FAMILY = "linkFamilyId"
-  private const val KEY_CHILD = "linkChildId"
-  private const val KEY_REPORTED_ON = "reportedProtection"
+  /** Adds to the counts that wait to be sent. */
+  @Synchronized
+  fun addPending(context: Context, day: String, seen: Int, hidden: Int) {
+    val counts = readCounts(prefs(context).getString(KEY_PENDING, null)).toSortedMap()
+    val (oldSeen, oldHidden) = counts[day] ?: Pair(0, 0)
+    counts[day] = Pair(oldSeen + seen, oldHidden + hidden)
+    // Keep at most a month of unsent days.
+    while (counts.size > MAX_PENDING_DAYS) counts.remove(counts.firstKey())
+    prefs(context).edit().putString(KEY_PENDING, writeCounts(counts).toString()).apply()
+  }
+
+  /** Counts on their way to the server. The id stays the same on a repeat. */
+  class Batch(val id: String, val counts: Map<String, Pair<Int, Int>>)
+
+  /**
+   * The batch to send now: the one that has had no answer yet, or else a new
+   * one with everything that waits. Null if there is nothing to send.
+   */
+  @Synchronized
+  fun nextBatch(context: Context): Batch? {
+    val p = prefs(context)
+    p.getString(KEY_BATCH, null)?.let { saved ->
+      val (id, counts) = saved.split(' ', limit = 2)
+      return Batch(id, readCounts(counts))
+    }
+    val waiting = p.getString(KEY_PENDING, null)
+    val counts = readCounts(waiting)
+    if (counts.isEmpty()) return null
+    val id = UUID.randomUUID().toString()
+    // On disk before it is sent, so a restart repeats it with the same id.
+    p.edit().putString(KEY_BATCH, "$id $waiting").remove(KEY_PENDING).commit()
+    return Batch(id, counts)
+  }
+
+  /** The server has this batch. */
+  @Synchronized
+  fun batchDone(context: Context, id: String) {
+    val p = prefs(context)
+    if (p.getString(KEY_BATCH, null)?.startsWith(id) == true) {
+      p.edit().remove(KEY_BATCH).commit()
+    }
+  }
+
+  private const val KEY_CHILD = "linkedChildId"
+  private const val KEY_CHILD_NAME = "linkedChildName"
   private const val KEY_DEMO_MODE = "demoMode"
   private const val KEY_DAILY_LIMIT = "dailyLimit"
   private const val KEY_SCREEN_TIME_LIMIT = "screenTimeLimit"
@@ -197,8 +221,8 @@ object ProtectionStore {
   private const val KEY_HIDDEN_TODAY = "hiddenToday"
   private const val KEY_LAST_SHORT = "lastShortAtMs"
   private const val KEY_DEBUG = "debugInfo"
-  private const val KEY_PENDING = "pendingCounts"
-  private const val REPORTED_UNKNOWN = -1
+  private const val KEY_PENDING = "waitingCounts"
+  private const val KEY_BATCH = "sentCounts"
   private const val MAX_PENDING_DAYS = 31
   const val MAX_DAILY_LIMIT = 1000
   const val MINUTES_PER_DAY = 1440

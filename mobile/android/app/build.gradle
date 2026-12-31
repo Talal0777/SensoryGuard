@@ -1,5 +1,4 @@
 apply plugin: "com.android.application"
-apply plugin: "com.google.gms.google-services"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
@@ -73,6 +72,17 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+/**
+ * The private key that signs the release app, described in keystore.properties
+ * (see mobile/README.md). Neither file is in Git. Without them the release is
+ * signed with the public debug key: fine for testing, never for real users.
+ */
+def releaseKeyFile = rootProject.file("keystore.properties")
+def releaseKey = new Properties()
+if (releaseKeyFile.exists()) {
+    releaseKeyFile.withInputStream { releaseKey.load(it) }
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -93,35 +103,30 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        if (releaseKeyFile.exists()) {
+            release {
+                storeFile rootProject.file(releaseKey["storeFile"])
+                storePassword releaseKey["storePassword"]
+                keyAlias releaseKey["keyAlias"]
+                keyPassword releaseKey["keyPassword"]
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig releaseKeyFile.exists() ? signingConfigs.release : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
 }
 
-// Firebase version used by @react-native-firebase, so both parts of the app
-// use exactly the same Firebase libraries.
-def rnfbAppPackage = new groovy.json.JsonSlurper().parse(
-    file("$rootDir/../node_modules/@react-native-firebase/app/package.json"))
-def firebaseBomVersion = rnfbAppPackage.sdkVersions.android.firebase
-
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
-
-    // Firebase sign-in for the protection service's reports (CloudReporter.kt)
-    implementation(platform("com.google.firebase:firebase-bom:$firebaseBomVersion"))
-    implementation("com.google.firebase:firebase-common")
-    implementation("com.google.firebase:firebase-auth")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
