@@ -4,4 +4,4 @@
  * Authentication → Sign In / Providers → Google.
  */
 export const GOOGLE_WEB_CLIENT_ID =
-  '800089265767-nung6am5nafprqk1vf3rfs75ebh4gpeh.apps.googleusercontent.com';
+  '903750571670-5cj37hgu2949uh6c3ap5u270tnn75d7c.apps.googleusercontent.com';
