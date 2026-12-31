@@ -11,7 +11,7 @@ import { useScrollToTop } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTabBarSpace } from '../../navigation/TabBar';
 import type { ParentTabScreenProps } from '../../navigation/types';
-import type { ChildRecord } from '../../pairing/types';
+import type { ChildRecord } from '../../family/types';
 import {
   ChildAvatar,
   FormMessage,
@@ -47,10 +47,10 @@ export function AlertsScreen({ navigation }: ParentTabScreenProps<'Alerts'>) {
   const bottomSpace = useTabBarSpace();
   const scrollRef = useRef<ScrollViewInstance>(null);
   useScrollToTop(scrollRef);
-  const { children, loading, error, nowMs } = useFamily();
+  const { children, loading, error, statusMs } = useFamily();
 
   const groups = children
-    .map(child => ({ child, alerts: getChildAlerts(child, nowMs) }))
+    .map(child => ({ child, alerts: getChildAlerts(child, statusMs) }))
     .sort((a, b) => Number(b.alerts.length > 0) - Number(a.alerts.length > 0));
 
   return (
@@ -75,7 +75,7 @@ export function AlertsScreen({ navigation }: ParentTabScreenProps<'Alerts'>) {
           />
         ) : error && children.length === 0 ? null : (
           <Text style={styles.summary} testID="alerts-summary">
-            {summarize(children, nowMs)}
+            {summarize(children, statusMs)}
           </Text>
         )}
 

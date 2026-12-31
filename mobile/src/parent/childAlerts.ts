@@ -1,5 +1,5 @@
-import { formatAgo, getPresence } from '../pairing/presence';
-import type { ChildRecord } from '../pairing/types';
+import { formatAgo, getPresence } from '../family/presence';
+import type { ChildRecord } from '../family/types';
 
 /** After this long without contact, the parent is warned. */
 export const NO_CONTACT_WARNING_MS = 24 * 60 * 60 * 1000;

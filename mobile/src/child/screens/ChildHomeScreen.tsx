@@ -24,11 +24,8 @@ import {
   TextField,
 } from '../../shared/components';
 import { useRole } from '../../shared/state/RoleProvider';
-import { useDeviceLink } from '../../pairing/useDeviceLink';
-import { useHeartbeat } from '../../pairing/useHeartbeat';
+import { usePhoneLink } from '../../pairing/usePhoneLink';
 import { ProtectionSetup } from '../components/ProtectionSetup';
-import { redeemPairingCode } from '../../pairing/deviceRepository';
-import { getPairingErrorMessage } from '../../pairing/pairingErrors';
 import {
   isValidPairingCode,
   normalizePairingCode,
@@ -42,15 +39,8 @@ export function ChildHomeScreen({
   navigation,
   route,
 }: RootScreenProps<'ChildHome'>) {
-  const link = useDeviceLink();
+  const { link, linkWithCode } = usePhoneLink();
   const { resetRole } = useRole();
-  useHeartbeat(
-    link.status === 'linked'
-      ? link.link
-      : link.status === 'unlinked'
-      ? null
-      : undefined,
-  );
 
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -85,33 +75,30 @@ export function ChildHomeScreen({
   // Guards against double taps: a second request would fail as "already used".
   const linkingRef = useRef(false);
 
-  const submit = useCallback(async (rawCode: string) => {
-    if (linkingRef.current) {
-      return;
-    }
-    const normalized = normalizePairingCode(rawCode);
-    setFormError(null);
-    if (!isValidPairingCode(normalized)) {
-      setCodeError(
-        `Enter the ${PAIRING_CODE_LENGTH}-character code from your parent's phone.`,
-      );
-      return;
-    }
-    setCodeError(null);
-    linkingRef.current = true;
-    setLinking(true);
-    try {
-      await redeemPairingCode(normalized);
-      // The device listener switches this screen to "linked".
-    } catch (error) {
-      setFormError(getPairingErrorMessage(error));
-    } finally {
+  const submit = useCallback(
+    async (rawCode: string) => {
+      if (linkingRef.current) {
+        return;
+      }
+      const normalized = normalizePairingCode(rawCode);
+      setFormError(null);
+      if (!isValidPairingCode(normalized)) {
+        setCodeError(
+          `Enter the ${PAIRING_CODE_LENGTH}-character code from your parent's phone.`,
+        );
+        return;
+      }
+      setCodeError(null);
+      linkingRef.current = true;
+      setLinking(true);
+      // If it works, this screen switches to "linked" by itself.
+      setFormError(await linkWithCode(normalized));
       linkingRef.current = false;
       setLinking(false);
-    }
-  }, []);
+    },
+    [linkWithCode],
+  );
 
-  // Fire-and-forget: submit() reports its own errors on screen.
   const handleLinkPress = () => {
     submit(code);
   };
@@ -147,19 +134,6 @@ export function ChildHomeScreen({
     );
   }
 
-  // --------------------------------------------------------------- error
-  if (link.status === 'error') {
-    return (
-      <ScreenContainer>
-        <View style={styles.center} testID="child-error">
-          <FormMessage message={link.message} />
-          <PrimaryButton title="Try again" onPress={link.retry} />
-        </View>
-        {devButton}
-      </ScreenContainer>
-    );
-  }
-
   // -------------------------------------------------------------- linked
   if (link.status === 'linked') {
     return (
@@ -169,9 +143,9 @@ export function ChildHomeScreen({
         header={
           <>
             <View style={styles.person}>
-              <ChildAvatar childId={link.link.childId} size={72} ring />
+              <ChildAvatar childId={link.childId} size={72} ring />
               <View style={styles.personText}>
-                <Text style={styles.name}>{`Hi, ${link.link.childName}`}</Text>
+                <Text style={styles.name}>{`Hi, ${link.childName}`}</Text>
                 <StatusPill tone="success" label="Linked to your parent" />
               </View>
             </View>

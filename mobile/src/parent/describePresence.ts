@@ -1,5 +1,5 @@
-import { formatLastSeen, getPresence } from '../pairing/presence';
-import type { ChildRecord } from '../pairing/types';
+import { formatLastSeen, getPresence } from '../family/presence';
+import type { ChildRecord } from '../family/types';
 import type { StatusTone } from '../shared/components/StatusPill';
 
 export type PresenceText = {

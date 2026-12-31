@@ -8,9 +8,9 @@ import {
 } from 'react-native';
 import { useTabBarSpace } from '../../navigation/TabBar';
 import type { ParentTabScreenProps } from '../../navigation/types';
-import type { AppUsage, ChildRecord } from '../../pairing/types';
+import type { AppUsage, ChildRecord } from '../../family/types';
 import { formatDuration, formatLimit } from '../../reports/formatDuration';
-import { useDayHistory } from '../../reports/useDayHistory';
+import { weekHistory } from '../../reports/dayHistory';
 import {
   FormMessage,
   HeroScreen,
@@ -118,9 +118,9 @@ type ReportProps = {
 };
 
 function Report({ child, section, onSection, onChangeLimit }: ReportProps) {
-  const { parentUid, nowMs, error } = useFamily();
+  const { nowMs, error } = useFamily();
   const bottomSpace = useTabBarSpace();
-  const history = useDayHistory(parentUid, child.id, nowMs);
+  const history = weekHistory(child, nowMs);
   const today = history[history.length - 1];
 
   const measured = child.usageAccessOn !== false;

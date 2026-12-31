@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -8,7 +8,6 @@ import {
 } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import QRCode from 'react-native-qrcode-svg';
-import { useAuth } from '../../auth/AuthProvider';
 import {
   FormMessage,
   Icon,
@@ -21,19 +20,15 @@ import {
 } from '../../shared/components';
 import { formatCountdown, useNow } from '../../shared/hooks/useNow';
 import { validateName } from '../../auth/validation';
-import {
-  createChildWithCode,
-  issueNewCode,
-  MAX_CHILD_NAME_LENGTH,
-  subscribeToChild,
-  type IssuedCode,
-} from '../../pairing/familyRepository';
+import { MAX_CHILD_NAME_LENGTH, newChildId } from '../../family/familyApi';
+import type { IssuedCode } from '../../family/types';
 import {
   buildPairingQrValue,
   formatPairingCode,
   PAIRING_CODE_TTL_MS,
 } from '../../pairing/pairingCode';
 import type { RootScreenProps } from '../../navigation/types';
+import { useFamily, useFamilyStore } from '../FamilyProvider';
 import {
   colors,
   fonts,
@@ -46,14 +41,23 @@ import {
 const CREATE_ERROR =
   "Couldn't create a link code. Check your internet connection and try again.";
 
-type Linked = { name: string; deviceModel: string | null };
+const TOO_MANY_ERROR =
+  'You have reached the most children one account can have. Remove one to add another.';
+
+/** While waiting for the child's phone, in case a live update gets lost. */
+const WAITING_REFRESH_MS = 5 * 1000;
+
+function createErrorMessage(error: unknown): string {
+  const { message } = (error ?? {}) as { message?: string };
+  return message === 'too_many_children' ? TOO_MANY_ERROR : CREATE_ERROR;
+}
 
 export function AddChildScreen({
   navigation,
   route,
 }: RootScreenProps<'AddChild'>) {
-  const { profile } = useAuth();
-  const parentUid = profile?.uid;
+  const family = useFamilyStore();
+  const { children } = useFamily();
   const existing = route.params;
 
   const [name, setName] = useState(existing?.childName ?? '');
@@ -61,32 +65,48 @@ export function AddChildScreen({
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<IssuedCode | null>(null);
-  const [linked, setLinked] = useState<Linked | null>(null);
+  /** The new child, once asked for. Kept, so a retry adds nobody twice. */
+  const requested = useRef<{ childId: string; name: string } | null>(null);
   const now = useNow();
 
   const childName = existing?.childName ?? name.trim();
   const expired = issued !== null && now >= issued.expiresAtMs;
 
+  const childId = existing?.childId ?? issued?.childId;
+  // True as soon as the child's phone has used the code.
+  const linked = children.find(
+    child => child.id === childId && child.status === 'connected',
+  );
+
   const requestCode = useCallback(async () => {
-    if (!parentUid) {
-      return;
-    }
     setFormError(null);
     setBusy(true);
     try {
-      // A child that already exists (opened from the list, or after a code
-      // expired) only needs a new code; otherwise create the child too.
-      const knownChildId = existing?.childId ?? issued?.childId;
-      const code = knownChildId
-        ? await issueNewCode(parentUid, knownChildId, childName)
-        : await createChildWithCode(parentUid, name);
+      if (childId) {
+        // The child exists (opened from the list, or its code expired).
+        setIssued(await family.issueCode(childId));
+        return;
+      }
+      const earlier = requested.current;
+      const child = {
+        childId: earlier?.childId ?? newChildId(),
+        name: name.trim(),
+      };
+      // Keeps the first name: that is the one a lost request may have saved.
+      requested.current = earlier ?? child;
+      const code = await family.createChild(child.childId, child.name);
+      if (earlier && earlier.name !== child.name) {
+        // The first try did arrive, with the name as it was then.
+        await family.updateChild(child.childId, { name: child.name });
+      }
       setIssued(code);
-    } catch {
-      setFormError(CREATE_ERROR);
+    } catch (error) {
+      setFormError(createErrorMessage(error));
+      family.refresh(); // The phone may have been linked meanwhile.
     } finally {
       setBusy(false);
     }
-  }, [parentUid, existing, issued, name, childName]);
+  }, [family, childId, name]);
 
   // Opened for an existing child: issue a fresh code straight away.
   useEffect(() => {
@@ -95,23 +115,14 @@ export function AddChildScreen({
     }
   }, [existing, issued, busy, formError, requestCode]);
 
-  // Watch the child: as soon as their phone redeems the code, show success.
-  const childId = issued?.childId;
+  const waiting = issued !== null && !expired && !linked;
   useEffect(() => {
-    if (!parentUid || !childId) {
-      return;
+    if (!waiting) {
+      return undefined;
     }
-    return subscribeToChild(
-      parentUid,
-      childId,
-      child => {
-        if (child?.status === 'connected') {
-          setLinked({ name: child.name, deviceModel: child.deviceModel });
-        }
-      },
-      () => undefined,
-    );
-  }, [parentUid, childId]);
+    const timer = setInterval(family.refresh, WAITING_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [waiting, family]);
 
   const handleCreate = () => {
     const error = validateName(name);

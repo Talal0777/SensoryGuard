@@ -9,9 +9,8 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useAuth } from '../../auth/AuthProvider';
 import type { RootScreenProps } from '../../navigation/types';
-import { updateChildControls } from '../../pairing/familyRepository';
+import type { ChildControls } from '../../family/types';
 import { formatLimit } from '../../reports/formatDuration';
 import {
   IconBadge,
@@ -29,7 +28,7 @@ import {
   typography,
   type PastelName,
 } from '../../theme';
-import { useChild } from '../useChild';
+import { useChild, useFamily, useFamilyStore } from '../FamilyProvider';
 
 /** Choices for the daily Shorts limit (0 = no limit). */
 export const DAILY_LIMIT_OPTIONS = [0, 15, 30, 60, 120];
@@ -49,8 +48,9 @@ const NETWORK_HELP = 'Check your internet connection and try again.';
 /** The parent's controls for one child: two daily limits and demo mode. */
 export function LimitsScreen({ navigation, route }: RootScreenProps<'Limits'>) {
   const { childId } = route.params;
-  const parentUid = useAuth().profile?.uid;
-  const { child, loadError } = useChild(parentUid, childId);
+  const { error } = useFamily();
+  const family = useFamilyStore();
+  const child = useChild(childId);
 
   // The child was removed (here or on another phone): leave the screen.
   useEffect(() => {
@@ -64,7 +64,7 @@ export function LimitsScreen({ navigation, route }: RootScreenProps<'Limits'>) {
       <ScreenContainer>
         <ScreenHeader onBack={navigation.goBack} title="Limits" />
         <View style={styles.center}>
-          {loadError ? (
+          {error ? (
             <Text style={styles.error}>
               {`Couldn't load this child. ${NETWORK_HELP}`}
             </Text>
@@ -76,12 +76,9 @@ export function LimitsScreen({ navigation, route }: RootScreenProps<'Limits'>) {
     );
   }
 
-  const save = async (controls: Parameters<typeof updateChildControls>[2]) => {
-    if (!parentUid) {
-      return;
-    }
+  const save = async (controls: Partial<ChildControls>) => {
     try {
-      await updateChildControls(parentUid, child.id, controls);
+      await family.updateChild(child.id, controls);
     } catch {
       Alert.alert("Couldn't save the change", NETWORK_HELP);
     }
@@ -202,7 +199,11 @@ function LimitCard({
             <Pressable
               key={option}
               testID={`${testID}-${option}`}
-              onPress={() => (isSelected ? undefined : onSelect(option))}
+              onPress={() => {
+                if (!isSelected) {
+                  onSelect(option);
+                }
+              }}
               accessibilityRole="radio"
               accessibilityState={{ selected: isSelected }}
               style={({ pressed }) => [

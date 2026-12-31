@@ -30,6 +30,15 @@ export type ProtectionStatus = {
   debugInfo: string;
 };
 
+/** Which child this phone is linked to. */
+export type PhoneLink = {
+  /** "linked" or "unlinked" (or a problem, from linkPhone). */
+  status: string;
+  /** Empty unless linked. */
+  childId: string;
+  childName: string;
+};
+
 export interface Spec extends TurboModule {
   getStatus(): Promise<ProtectionStatus>;
   openAccessibilitySettings(): void;
@@ -38,16 +47,19 @@ export interface Spec extends TurboModule {
   openUsageAccessSettings(): void;
   /** Opens Android's screen to switch on uninstall protection. */
   enableUninstallProtection(): void;
+  /** The link saved on this phone. Needs no internet. */
+  getLink(): Promise<PhoneLink>;
   /**
-   * Tells the native side which child this phone is linked to, so the
-   * protection service can report to the parent. Empty ids mean "unlinked".
+   * Reports to the parent now and reads the parent's controls, then gives the
+   * link as it is after that. Fails if there was no answer.
    */
-  setLink(familyId: string, childId: string): void;
+  syncNow(): Promise<PhoneLink>;
   /**
-   * Reports "last seen" and the protection status right away, and reads the
-   * parent's controls again.
+   * Links this phone to a child with the parent's code. `status` is "linked"
+   * or the problem: "not_found", "used", "expired" or "too_many_attempts".
+   * Fails if there was no answer.
    */
-  sendHeartbeat(): void;
+  linkPhone(code: string): Promise<PhoneLink>;
 }
 
 /** Null where the native module does not exist (tests, other platforms). */

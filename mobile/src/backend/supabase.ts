@@ -25,6 +25,8 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
     autoRefreshToken: true,
     detectSessionInUrl: false,
   },
+  // FamilyStore tries again by itself; more tries here only add waiting.
+  db: { retry: false },
   global: { fetch: fetchWithTimeout },
 });
 

@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
-import { useAuth } from '../../auth/AuthProvider';
 import {
   ChildAvatar,
   HeroScreen,
@@ -9,12 +8,6 @@ import {
   ScreenHeader,
   StatusPill,
 } from '../../shared/components';
-import { useNow } from '../../shared/hooks/useNow';
-import {
-  removeChild,
-  renameChild,
-  unlinkChild,
-} from '../../pairing/familyRepository';
 import type { RootScreenProps } from '../../navigation/types';
 import { colors, radius, spacing, typography } from '../../theme';
 import { getChildAlerts } from '../childAlerts';
@@ -22,7 +15,7 @@ import { AlertCard } from '../components/AlertCard';
 import { LinkPhoneCard } from '../components/LinkPhoneCard';
 import { RenameChildModal } from '../components/RenameChildModal';
 import { describePresence } from '../describePresence';
-import { useChild } from '../useChild';
+import { useChild, useFamily, useFamilyStore } from '../FamilyProvider';
 
 const NETWORK_HELP = 'Check your internet connection and try again.';
 
@@ -53,12 +46,9 @@ export function ChildDetailScreen({
   route,
 }: RootScreenProps<'ChildDetail'>) {
   const { childId } = route.params;
-  const { profile } = useAuth();
-  const parentUid = profile?.uid;
-  // Refresh "Online" / "Last seen" labels every 15 seconds.
-  const nowMs = useNow(15 * 1000);
-
-  const { child, loadError } = useChild(parentUid, childId);
+  const { error, statusMs } = useFamily();
+  const family = useFamilyStore();
+  const child = useChild(childId);
   const [renaming, setRenaming] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -74,7 +64,7 @@ export function ChildDetailScreen({
       <ScreenContainer>
         <ScreenHeader onBack={navigation.goBack} />
         <View style={styles.center} testID="child-detail-loading">
-          {loadError ? (
+          {error ? (
             <Text style={styles.error}>
               {`Couldn't load this child. ${NETWORK_HELP}`}
             </Text>
@@ -87,8 +77,8 @@ export function ChildDetailScreen({
   }
 
   const linked = child.status === 'connected';
-  const { tone, label, detail } = describePresence(child, nowMs);
-  const alerts = getChildAlerts(child, nowMs);
+  const { tone, label, detail } = describePresence(child, statusMs);
+  const alerts = getChildAlerts(child, statusMs);
 
   const runAction = async (action: () => Promise<void>, failTitle: string) => {
     setBusy(true);
@@ -112,7 +102,7 @@ export function ChildDetailScreen({
           style: 'destructive',
           onPress: () =>
             runAction(
-              () => unlinkChild(parentUid!, child),
+              () => family.unlinkPhone(child.id),
               "Couldn't unlink the phone",
             ),
         },
@@ -131,7 +121,7 @@ export function ChildDetailScreen({
           style: 'destructive',
           onPress: () =>
             runAction(
-              () => removeChild(parentUid!, child),
+              () => family.removeChild(child.id),
               "Couldn't remove the child",
             ),
         },
@@ -252,7 +242,7 @@ export function ChildDetailScreen({
         currentName={child.name}
         onCancel={() => setRenaming(false)}
         onSave={async name => {
-          await renameChild(parentUid!, child.id, name);
+          await family.updateChild(child.id, { name });
           setRenaming(false);
         }}
       />

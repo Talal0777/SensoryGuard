@@ -3,9 +3,9 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../../auth/AuthProvider';
 import { useTabBarSpace } from '../../navigation/TabBar';
 import type { ParentTabScreenProps } from '../../navigation/types';
-import type { ChildRecord } from '../../pairing/types';
+import type { ChildRecord } from '../../family/types';
 import { formatDuration, formatLimit } from '../../reports/formatDuration';
-import { useTodayCounts } from '../../reports/useTodayCounts';
+import { todayCounts } from '../../reports/dayHistory';
 import {
   FormMessage,
   HeroScreen,
@@ -174,13 +174,13 @@ function WaitingChild({ child, navigation }: ChildProps) {
 }
 
 function LinkedChild({ child, navigation }: ChildProps) {
-  const { parentUid, nowMs, error } = useFamily();
+  const { nowMs, statusMs, error } = useFamily();
   const bottomSpace = useTabBarSpace();
-  const today = useTodayCounts(parentUid, child.id, true, nowMs);
-  const alerts = getChildAlerts(child, nowMs);
+  const today = todayCounts(child, nowMs);
+  const alerts = getChildAlerts(child, statusMs);
 
   const openLimits = () => navigation.navigate('Limits', { childId: child.id });
-  const shortsLeft = Math.max(0, child.dailyLimit - (today?.seen ?? 0));
+  const shortsLeft = Math.max(0, child.dailyLimit - today.seen);
 
   return (
     <HeroScreen
@@ -191,35 +191,26 @@ function LinkedChild({ child, navigation }: ChildProps) {
       header={
         <>
           <ChildSwitcher child={child} variant="card" />
-          <ScreenTimeToday
-            child={child}
-            screenTimeMs={today ? today.screenTimeMs : null}
-          />
+          <ScreenTimeToday child={child} screenTimeMs={today.screenTimeMs} />
         </>
       }
     >
       <View style={styles.stats}>
         <Stat
           icon="shorts"
-          value={today ? String(today.seen) : '–'}
+          value={String(today.seen)}
           label="Shorts watched"
           testID="home-seen"
         />
         <Stat
           icon="hidden"
-          value={today ? String(today.hidden) : '–'}
+          value={String(today.hidden)}
           label="Hidden"
           testID="home-hidden"
         />
         <Stat
           icon="check"
-          value={
-            child.dailyLimit === 0
-              ? 'No limit'
-              : today
-              ? String(shortsLeft)
-              : '–'
-          }
+          value={child.dailyLimit === 0 ? 'No limit' : String(shortsLeft)}
           label={child.dailyLimit === 0 ? 'Shorts a day' : 'Shorts left'}
           testID="home-left"
         />
@@ -313,8 +304,7 @@ function ScreenTimeToday({
   screenTimeMs,
 }: {
   child: ChildRecord;
-  /** null while loading. */
-  screenTimeMs: number | null;
+  screenTimeMs: number;
 }) {
   if (child.usageAccessOn === false) {
     return (
