@@ -74,8 +74,7 @@ yarn-error.log
 !.yarn/sdks
 !.yarn/versions
 
-# Google services config (no longer used, never commit)
-google-services.json
+# Private release key (never commit)
 keystore.properties
 *.jks
 .env
