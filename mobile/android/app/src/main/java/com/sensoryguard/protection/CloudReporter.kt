@@ -1,62 +1,62 @@
 package com.sensoryguard.protection
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import com.google.android.gms.tasks.Tasks
-import com.google.firebase.FirebaseApp
-import com.google.firebase.auth.FirebaseAuth
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * Keeps the parent's phone up to date while the app itself is closed:
- *   - heartbeat ("last seen") and whether protection, uninstall protection
- *     and usage access are switched on
- *   - daily counts of Shorts seen and hidden, and daily screen time
- * and reads the parent's controls (demo mode, daily limits) for this phone.
+ * Connects the child's phone to the parent, also while the app is closed.
  *
- * It uses Firestore's REST API with the phone's own Firebase sign-in, so the
- * same security rules apply as for the app. (The Firestore Android SDK is not
- * used here on purpose: opening it before the app does would stop the app's
- * own Firestore from starting.)
+ * One request to the database (sync_device) does everything: it says that the
+ * phone is active and which protections are on, adds the new Shorts counts and
+ * the screen time, and brings back the parent's controls (demo mode and the
+ * daily limits), or the news that the parent unlinked this phone.
  *
- * Counts are saved on the phone first and sent when possible, so nothing is
- * lost while the phone is offline.
+ * Counts are saved on the phone first and sent in batches. A batch is repeated
+ * with the same id until the server answers, and the database adds each id
+ * only once, so nothing is lost or counted twice.
+ *
+ * All requests run one after the other on a single background thread.
  */
 object CloudReporter {
-  /** How often the phone tells the parent it is online (same as the app). */
+  /** How often the phone tells the parent it is online. */
   const val HEARTBEAT_INTERVAL_MS = 60 * 1000L
 
-  /** Screen time is synced less often, to save data and battery. */
-  private const val FULL_SYNC_INTERVAL_MS = 5 * 60 * 1000L
+  /** Screen time is sent less often, to save data and battery. */
+  private const val SCREEN_TIME_INTERVAL_MS = 5 * 60 * 1000L
+
+  /** While the SensoryGuard app is open on this phone. */
+  private const val SCREEN_TIME_INTERVAL_OPEN_MS = 60 * 1000L
+
+  /** Shorts watched quickly after each other are sent together. */
+  private const val COUNTS_INTERVAL_MS = 10 * 1000L
 
   /** On opening Shorts, the parent's controls are read again if older than this. */
   private const val SETTINGS_MAX_AGE_MS = 15 * 1000L
 
-  private const val TIMEOUT_MS = 15_000
-  private const val HTTP_FORBIDDEN = 403
-  private const val HTTP_NOT_FOUND = 404
+  private const val HTTP_BAD_REQUEST = 400
+  private const val HTTP_UNAUTHORIZED = 401
   private const val MAX_TOP_APPS = 8
   private const val DAY_MS = 24 * 60 * 60 * 1000L
 
-  private val executor: ExecutorService = Executors.newSingleThreadExecutor()
-
-  @Volatile private var lastHeartbeatAt = 0L
-  @Volatile private var lastFullSyncAt = 0L
-
+  private val executor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
   private val mainThread = Handler(Looper.getMainLooper())
+
+  /** Times from SystemClock.elapsedRealtime(); null = not yet. */
+  @Volatile private var lastSyncAt: Long? = null
+  @Volatile private var lastScreenTimeAt: Long? = null
+  private val countsWaiting = AtomicBoolean(false)
 
   /**
    * Called on the main thread when the parent's controls change (set by the
@@ -64,54 +64,68 @@ object CloudReporter {
    */
   @Volatile var onSettingsChanged: (() -> Unit)? = null
 
-  /** Sends a heartbeat now (in the background). */
-  fun heartbeat(context: Context) {
-    val app = context.applicationContext
-    lastHeartbeatAt = SystemClock.elapsedRealtime()
-    executor.execute { runSafely { sendHeartbeat(app) } }
-  }
+  // ------------------------------------------------- for the service
 
-  /** Sends a heartbeat after a short wait (in the background). */
+  /** Reports to the parent now (in the background). */
+  fun heartbeat(context: Context) = heartbeatAfter(context, 0L)
+
+  /** Reports to the parent after a short wait (in the background). */
   fun heartbeatAfter(context: Context, delayMs: Long) {
     val app = context.applicationContext
-    executor.execute {
-      runSafely {
-        Thread.sleep(delayMs)
-        sendHeartbeat(app)
-      }
-    }
+    if (delayMs == 0L) lastSyncAt = SystemClock.elapsedRealtime()
+    inBackground(delayMs) { sync(app, SCREEN_TIME_INTERVAL_MS) }
   }
 
-  /** Sends a heartbeat if the last one was at least [HEARTBEAT_INTERVAL_MS] ago. */
+  /** Reports if the last report was at least [HEARTBEAT_INTERVAL_MS] ago. */
   fun heartbeatIfDue(context: Context) {
-    if (SystemClock.elapsedRealtime() - lastHeartbeatAt >= HEARTBEAT_INTERVAL_MS) {
-      heartbeat(context)
-    }
+    if (since(lastSyncAt) >= HEARTBEAT_INTERVAL_MS) heartbeat(context)
   }
 
   /** Reads the parent's controls again if they are more than 15 seconds old. */
   fun refreshSettingsIfStale(context: Context) {
+    val age = System.currentTimeMillis() - ProtectionStore.settingsFetchedAtMs(context)
+    if (age < 0 || age >= SETTINGS_MAX_AGE_MS) heartbeat(context)
+  }
+
+  /** Records one Short for today's report and sends it soon. */
+  fun recordShort(context: Context, hidden: Boolean) = record(context, 1, if (hidden) 1 else 0)
+
+  /** Records that the Short already counted was covered, and sends it soon. */
+  fun recordHidden(context: Context) = record(context, 0, 1)
+
+  private fun record(context: Context, seen: Int, hidden: Int) {
     val app = context.applicationContext
-    val age = System.currentTimeMillis() - ProtectionStore.settingsFetchedAtMs(app)
-    if (age < 0 || age >= SETTINGS_MAX_AGE_MS) {
-      executor.execute { runSafely { fetchSettings(app) } }
+    if (ProtectionStore.link(app) == null) return
+    ProtectionStore.addPending(app, today(), seen, hidden)
+    // The first Short is sent at once; more within 10 seconds go together.
+    if (countsWaiting.compareAndSet(false, true)) {
+      val wait = (COUNTS_INTERVAL_MS - since(lastSyncAt)).coerceIn(0L, COUNTS_INTERVAL_MS)
+      inBackground(wait) {
+        countsWaiting.set(false)
+        sync(app, SCREEN_TIME_INTERVAL_MS)
+      }
     }
   }
 
-  /** Records that the Short already counted was covered, and tries to send it. */
-  fun recordHidden(context: Context) {
+  // ------------------------------------------------- for the app's screens
+
+  /**
+   * Reports now and reads the link and controls. [onDone] gets true if the
+   * server answered; it is called on the background thread.
+   */
+  fun syncNow(context: Context, onDone: (Boolean) -> Unit) {
     val app = context.applicationContext
-    if (ProtectionStore.link(app) == null) return
-    ProtectionStore.addPending(app, today(), 0, 1)
-    executor.execute { runSafely { sendPendingCounts(app) } }
+    answer(onDone, whenItFails = false) { sync(app, SCREEN_TIME_INTERVAL_OPEN_MS) }
   }
 
-  /** Records one Short for today's report and tries to send it. */
-  fun recordShort(context: Context, hidden: Boolean) {
+  /**
+   * Links this phone to a child with the parent's code. [onDone] gets
+   * "linked", the problem, or null if there was no answer; it is called on
+   * the background thread.
+   */
+  fun linkPhone(context: Context, code: String, onDone: (String?) -> Unit) {
     val app = context.applicationContext
-    if (ProtectionStore.link(app) == null) return
-    ProtectionStore.addPending(app, today(), 1, if (hidden) 1 else 0)
-    executor.execute { runSafely { sendPendingCounts(app) } }
+    answer(onDone, whenItFails = "failed") { redeem(app, code) }
   }
 
   /** Today's date on this phone, e.g. "2026-12-17" (same format as the app). */
@@ -120,271 +134,215 @@ object CloudReporter {
   /** The date of [timeMs] on this phone, e.g. "2026-12-17". */
   fun dayOf(timeMs: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timeMs))
 
-  // ------------------------------------------------------------ background
+  // ------------------------------------------------- on the background thread
 
-  private fun sendHeartbeat(context: Context) {
-    val link = ProtectionStore.link(context) ?: return
-    val name = childName(context, link) ?: return
-    val on = ProtectionModule.isAccessibilityEnabled(context)
-    val uninstallProtectionOn = UninstallGuard.isActive(context)
-    val usageAccessOn = ScreenTime.hasAccess(context)
-    val changed = ProtectionStore.reportedProtection(context) != on
-
-    val transforms = JSONArray().put(serverTime("lastSeenAt"))
-    if (changed) transforms.put(serverTime("protectionChangedAt"))
-    val fields =
-        JSONObject()
-            .put("protectionOn", JSONObject().put("booleanValue", on))
-            .put("uninstallProtectionOn", JSONObject().put("booleanValue", uninstallProtectionOn))
-            .put("usageAccessOn", JSONObject().put("booleanValue", usageAccessOn))
-    val write =
-        JSONObject()
-            .put("update", JSONObject().put("name", name).put("fields", fields))
-            .put(
-                "updateMask",
-                JSONObject()
-                    .put(
-                        "fieldPaths",
-                        JSONArray()
-                            .put("protectionOn")
-                            .put("uninstallProtectionOn")
-                            .put("usageAccessOn"),
-                    ),
-            )
-            .put("updateTransforms", transforms)
-            .put("currentDocument", JSONObject().put("exists", true))
-
-    if (commit(context, write)) {
-      ProtectionStore.setReportedProtection(context, on)
-    }
-    sendPendingCounts(context)
-    // The parent's controls are read every minute, so a change reaches the
-    // phone within a minute even while the child keeps watching.
-    fetchSettings(context)
-
-    val now = SystemClock.elapsedRealtime()
-    if (lastFullSyncAt == 0L || now - lastFullSyncAt >= FULL_SYNC_INTERVAL_MS) {
-      lastFullSyncAt = now
-      sendScreenTime(context)
-    }
-  }
-
-  /** The next heartbeat also syncs the controls and screen time. */
-  fun syncFullyNextTime() {
-    lastFullSyncAt = 0L
-  }
-
-  /** Reads demo mode and the daily limit that the parent set for this phone. */
-  private fun fetchSettings(context: Context) {
-    val link = ProtectionStore.link(context) ?: return
-    val name = childName(context, link) ?: return
+  private fun redeem(context: Context, code: String, firstTry: Boolean = true): String? {
+    val signedIn = DeviceSession.create(context) ?: return null
+    if (!signedIn) return "failed"
     val reply =
-        request(
+        call(
             context,
-            "GET",
-            "https://firestore.googleapis.com/v1/$name" +
-                "?mask.fieldPaths=demoMode&mask.fieldPaths=dailyLimit" +
-                "&mask.fieldPaths=screenTimeLimit",
-            null,
-        ) ?: return
-    if (reply.code == HTTP_FORBIDDEN || reply.code == HTTP_NOT_FOUND) {
-      // The parent unlinked or removed this phone: stop following old controls.
-      if (ProtectionStore.link(context) == link) {
-        ProtectionStore.setParentSettings(
-            context,
-            demoMode = false,
-            dailyLimit = 0,
-            screenTimeLimitMinutes = 0,
+            "redeem_pairing_code",
+            JSONObject().put("p_code", code).put("p_model", model()),
         )
-      }
-      return
+    if (reply == null) {
+      // The old sign-in turned out to be gone: make a new one, once.
+      val gone = !DeviceSession.exists(context)
+      return if (gone && firstTry) redeem(context, code, firstTry = false) else null
     }
-    val body = reply.body ?: return
-    try {
-      val fields = JSONObject(body).optJSONObject("fields") ?: JSONObject()
-      val demoMode = fields.optJSONObject("demoMode")?.optBoolean("booleanValue", false) ?: false
-      val dailyLimit = intField(fields, "dailyLimit")
-      val screenTimeLimit = intField(fields, "screenTimeLimit")
-      // The link may have changed while the request was running.
-      if (ProtectionStore.link(context) == link) {
-        val changed =
-            demoMode != ProtectionStore.isDemoMode(context) ||
-                dailyLimit != ProtectionStore.dailyLimit(context) ||
-                screenTimeLimit != ProtectionStore.screenTimeLimitMinutes(context)
-        ProtectionStore.setParentSettings(context, demoMode, dailyLimit, screenTimeLimit)
-        if (changed) mainThread.post { onSettingsChanged?.invoke() }
-      }
-    } catch (ignored: JSONException) {
-      // Unexpected reply: keep the controls we have.
+    if (!reply.ok) return "failed"
+    val status = reply.json.optString("status")
+    if (status == "linked") {
+      follow(context, reply.json)
+      // Tell the parent straight away what is switched on.
+      heartbeat(context)
+    } else if (status == "already_linked") {
+      // Linked earlier, but that answer never reached this phone.
+      sync(context, SCREEN_TIME_INTERVAL_OPEN_MS)
+      if (ProtectionStore.link(context) != null) return "linked"
     }
+    return status
   }
 
-  private fun sendPendingCounts(context: Context) {
-    val link = ProtectionStore.link(context) ?: return
-    val base = childName(context, link) ?: return
-    for ((day, counts) in ProtectionStore.pendingCounts(context)) {
-      val (seen, hidden) = counts
-      if (seen == 0 && hidden == 0) continue
-      // Adds to the day's totals, creating the document on the first Short.
-      val write =
-          JSONObject()
-              .put("update", JSONObject().put("name", "$base/days/$day").put("fields", JSONObject()))
-              .put("updateMask", JSONObject().put("fieldPaths", JSONArray()))
-              .put(
-                  "updateTransforms",
-                  JSONArray()
-                      .put(increment("seen", seen))
-                      .put(increment("hidden", hidden))
-                      .put(serverTime("updatedAt")),
-              )
-      if (!commit(context, write)) return // offline or unlinked: keep the counts and try later
-      ProtectionStore.addPending(context, day, -seen, -hidden)
+  /** Returns false if the server could not be reached or had a problem. */
+  private fun sync(context: Context, screenTimeIntervalMs: Long): Boolean {
+    if (!DeviceSession.exists(context)) {
+      unlink(context)
+      return true
     }
-  }
+    lastSyncAt = SystemClock.elapsedRealtime()
 
-  private fun intField(fields: JSONObject, name: String): Int =
-      fields.optJSONObject(name)?.optString("integerValue", "0")?.toIntOrNull() ?: 0
-
-  /**
-   * Sends today's screen time and most-used apps. On the first report of a
-   * new day it also sends the final numbers for the day before.
-   */
-  private fun sendScreenTime(context: Context) {
-    val link = ProtectionStore.link(context) ?: return
-    val base = childName(context, link) ?: return
-    val now = System.currentTimeMillis()
-    val today = dayOf(now)
-    val startOfToday = ScreenTime.startOfDay(now)
-
-    val reported = ProtectionStore.screenTimeReportedDay(context)
-    if (reported != null && reported != today) {
-      val yesterdayStart = ScreenTime.startOfDay(startOfToday - 1)
-      ScreenTime.measure(context, yesterdayStart, startOfToday)?.let { day ->
-        commit(context, screenTimeWrite("$base/days/${dayOf(yesterdayStart)}", day))
+    // Without a saved link this only asks whether there is one after all.
+    val link = ProtectionStore.link(context)
+    val report = JSONObject()
+    var batch: ProtectionStore.Batch? = null
+    var screenTimeDay: String? = null
+    if (link != null) {
+      report
+          .put("p_protection_on", ShortsAccessibilityService.isEnabled(context))
+          .put("p_uninstall_protection_on", UninstallGuard.isActive(context))
+          .put("p_usage_access_on", ScreenTime.hasAccess(context))
+      batch = ProtectionStore.nextBatch(context)
+      if (batch != null) {
+        report.put("p_batch_id", batch.id).put("p_counts", countsJson(batch))
+      }
+      if (since(lastScreenTimeAt) >= screenTimeIntervalMs) {
+        val now = System.currentTimeMillis()
+        screenTimeJson(context, now)?.let {
+          report.put("p_screen_time", it)
+          screenTimeDay = dayOf(now)
+        }
       }
     }
 
-    val day = ScreenTime.measure(context, startOfToday, now) ?: return
-    if (commit(context, screenTimeWrite("$base/days/$today", day))) {
-      ProtectionStore.setScreenTimeReportedDay(context, today)
+    val reply = call(context, "sync_device", report)
+    if (reply == null) {
+      // The sign-in turned out to be gone: this phone must be linked again.
+      if (!DeviceSession.exists(context)) unlink(context)
+      return false
     }
+    if (!reply.ok) {
+      // Counts the server cannot read would block every later report.
+      if (batch != null && reply.status == HTTP_BAD_REQUEST) {
+        ProtectionStore.batchDone(context, batch.id)
+      }
+      return false
+    }
+
+    if (batch != null) ProtectionStore.batchDone(context, batch.id)
+    screenTimeDay?.let {
+      ProtectionStore.setScreenTimeReportedDay(context, it)
+      lastScreenTimeAt = SystemClock.elapsedRealtime()
+    }
+    if (!reply.json.optBoolean("linked")) {
+      unlink(context)
+      return true
+    }
+    follow(context, reply.json)
+    // Found a link that this phone did not know of: now send the report.
+    if (link == null) heartbeat(context)
+    return true
   }
 
-  private fun screenTimeWrite(name: String, day: ScreenTime.Day): JSONObject {
-    val apps = JSONArray()
-    day.apps.take(MAX_TOP_APPS).forEach { app ->
-      apps.put(
-          JSONObject()
-              .put(
-                  "mapValue",
-                  JSONObject()
-                      .put(
-                          "fields",
-                          JSONObject()
-                              .put("name", JSONObject().put("stringValue", app.name))
-                              .put("packageName", JSONObject().put("stringValue", app.packageName))
-                              .put("ms", JSONObject().put("integerValue", app.ms.toString())),
-                      ),
-              ),
+  /** Saves the link and the parent's controls from the database's answer. */
+  private fun follow(context: Context, state: JSONObject) {
+    val changed =
+        ProtectionStore.setLink(
+            context,
+            ProtectionStore.Link(state.getString("child_id"), state.getString("child_name")),
+        )
+    if (changed) lastScreenTimeAt = null
+    applySettings(
+        context,
+        state.optBoolean("demo_mode"),
+        state.optInt("daily_limit"),
+        state.optInt("screen_time_limit"),
+    )
+  }
+
+  /** The parent unlinked this phone: stop following their controls. */
+  private fun unlink(context: Context) {
+    if (ProtectionStore.link(context) == null) return
+    applySettings(context, demoMode = false, dailyLimit = 0, screenTimeLimitMinutes = 0)
+    ProtectionStore.setLink(context, null)
+  }
+
+  private fun applySettings(
+      context: Context,
+      demoMode: Boolean,
+      dailyLimit: Int,
+      screenTimeLimitMinutes: Int,
+  ) {
+    val changed =
+        demoMode != ProtectionStore.isDemoMode(context) ||
+            dailyLimit != ProtectionStore.dailyLimit(context) ||
+            screenTimeLimitMinutes != ProtectionStore.screenTimeLimitMinutes(context)
+    ProtectionStore.setParentSettings(context, demoMode, dailyLimit, screenTimeLimitMinutes)
+    if (changed) mainThread.post { onSettingsChanged?.invoke() }
+  }
+
+  /** [{"day": "2026-12-31", "seen": 3, "hidden": 1}] */
+  private fun countsJson(batch: ProtectionStore.Batch): JSONArray {
+    val days = JSONArray()
+    batch.counts.forEach { (day, counts) ->
+      days.put(
+          JSONObject().put("day", day).put("seen", counts.first).put("hidden", counts.second),
       )
     }
-    val fields =
-        JSONObject()
-            .put(
-                "screenTimeMs",
-                JSONObject()
-                    .put("integerValue", day.totalMs.coerceIn(0L, DAY_MS).toString()),
-            )
-            .put("topApps", JSONObject().put("arrayValue", JSONObject().put("values", apps)))
-    return JSONObject()
-        .put("update", JSONObject().put("name", name).put("fields", fields))
-        .put("updateMask", JSONObject().put("fieldPaths", JSONArray().put("screenTimeMs").put("topApps")))
-        .put("updateTransforms", JSONArray().put(serverTime("updatedAt")))
+    return days
   }
-
-  /** Full Firestore name of this phone's child document, or null if unknown. */
-  private fun childName(context: Context, link: ProtectionStore.Link): String? {
-    val projectId = projectId(context) ?: return null
-    return "projects/$projectId/databases/(default)/documents/" +
-        "families/${link.familyId}/children/${link.childId}"
-  }
-
-  /** The Firebase project from google-services.json (set up when the app starts). */
-  private fun projectId(context: Context): String? =
-      FirebaseApp.getApps(context).firstOrNull()?.options?.projectId
-
-  /** Sends one write. Returns true if Firestore accepted it. */
-  private fun commit(context: Context, write: JSONObject): Boolean {
-    val projectId = projectId(context) ?: return false
-    val body = JSONObject().put("writes", JSONArray().put(write)).toString()
-    return request(
-            context,
-            "POST",
-            "https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents:commit",
-            body,
-        )
-        ?.body != null
-  }
-
-  /** A Firestore reply: the HTTP status and, if it succeeded, the body. */
-  private class Reply(val code: Int, val body: String?)
 
   /**
-   * Calls Firestore as this phone's anonymous user. Returns null if the
-   * request could not be made at all (offline, not signed in).
+   * Today's screen time and most-used apps. The first report of a new day also
+   * has the final numbers of the day before. Null without usage access.
    */
-  private fun request(context: Context, method: String, url: String, body: String?): Reply? {
-    if (projectId(context) == null) return null
-    val user = FirebaseAuth.getInstance().currentUser ?: return null
-    if (!user.isAnonymous) return null // only the child's phone reports
-    val token =
-        try {
-          Tasks.await(user.getIdToken(false), 20, TimeUnit.SECONDS).token
-        } catch (ignored: Exception) {
-          null
-        } ?: return null
+  private fun screenTimeJson(context: Context, now: Long): JSONArray? {
+    val startOfToday = ScreenTime.startOfDay(now)
+    val today = ScreenTime.measure(context, startOfToday, now) ?: return null
+    val days = JSONArray().put(dayJson(dayOf(now), today))
 
-    val connection = URI.create(url).toURL().openConnection() as HttpURLConnection
-    return try {
-      connection.requestMethod = method
-      connection.connectTimeout = TIMEOUT_MS
-      connection.readTimeout = TIMEOUT_MS
-      connection.setRequestProperty("Authorization", "Bearer $token")
-      if (body != null) {
-        connection.doOutput = true
-        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+    val reported = ProtectionStore.screenTimeReportedDay(context)
+    if (reported != null && reported != dayOf(now)) {
+      val startOfYesterday = ScreenTime.startOfDay(startOfToday - 1)
+      ScreenTime.measure(context, startOfYesterday, startOfToday)?.let {
+        days.put(dayJson(dayOf(startOfYesterday), it))
       }
-      val code = connection.responseCode
-      val text =
-          if (code in 200..299) {
-            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-          } else {
-            null
-          }
-      Reply(code, text)
-    } catch (ignored: IOException) {
-      null
-    } finally {
-      connection.disconnect()
     }
+    return days
   }
 
-  private fun serverTime(field: String) =
-      JSONObject().put("fieldPath", field).put("setToServerValue", "REQUEST_TIME")
+  private fun dayJson(day: String, usage: ScreenTime.Day): JSONObject {
+    val apps = JSONArray()
+    usage.apps.take(MAX_TOP_APPS).forEach {
+      apps.put(JSONObject().put("package", it.packageName).put("name", it.name).put("ms", it.ms))
+    }
+    return JSONObject()
+        .put("day", day)
+        .put("total_ms", usage.totalMs.coerceIn(0L, DAY_MS))
+        .put("apps", apps)
+  }
 
-  private fun increment(field: String, by: Int) =
-      JSONObject()
-          .put("fieldPath", field)
-          .put("increment", JSONObject().put("integerValue", by.toString()))
+  /** Calls a database function as this phone. Null if there was no answer. */
+  private fun call(context: Context, function: String, body: JSONObject): SupabaseApi.Reply? {
+    val path = "/rest/v1/rpc/$function"
+    val token = DeviceSession.token(context) ?: return null
+    val reply = SupabaseApi.post(path, body, token) ?: return null
+    if (reply.status != HTTP_UNAUTHORIZED) return reply
+    // Not accepted, perhaps because this phone's clock is wrong: renew once.
+    val renewed = DeviceSession.token(context, refused = token) ?: return null
+    return SupabaseApi.post(path, body, renewed)
+  }
 
-  private inline fun runSafely(block: () -> Unit) {
-    try {
-      block()
-    } catch (ignored: RuntimeException) {
-      // Reporting must never crash protection.
-    } catch (ignored: InterruptedException) {
-      Thread.currentThread().interrupt()
+  private fun model(): String =
+      listOf(Build.BRAND, Build.MODEL).filter { !it.isNullOrBlank() }.joinToString(" ")
+
+  private fun since(time: Long?): Long =
+      if (time == null) Long.MAX_VALUE else SystemClock.elapsedRealtime() - time
+
+  private fun inBackground(delayMs: Long, block: () -> Unit) {
+    executor.schedule(
+        {
+          try {
+            block()
+          } catch (ignored: Exception) {
+            // Reporting must never crash protection.
+          }
+        },
+        delayMs,
+        TimeUnit.MILLISECONDS,
+    )
+  }
+
+  /** Runs [block] in the background and always gives [onDone] an answer. */
+  private fun <T> answer(onDone: (T) -> Unit, whenItFails: T, block: () -> T) {
+    inBackground(0L) {
+      onDone(
+          try {
+            block()
+          } catch (ignored: Exception) {
+            whenItFails
+          },
+      )
     }
   }
 }

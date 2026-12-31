@@ -1,15 +1,13 @@
-import { act, screen } from '@testing-library/react-native';
+import { screen } from '@testing-library/react-native';
 import { dayKey } from '../src/reports/dayKey';
 import {
-  firestoreMock,
+  PARENT,
   renderApp,
   resetAppState,
-  timestampIn,
+  seedChild,
+  seedDay,
 } from '../test-utils/helpers';
 
-const PARENT = { email: 'ayesha@example.com', displayName: 'Ayesha Khan' };
-const PARENT_UID = `uid-${PARENT.email}`;
-const CHILD_PATH = `families/${PARENT_UID}/children/child-1`;
 const MIN = 60 * 1000;
 
 beforeEach(async () => {
@@ -20,32 +18,6 @@ beforeEach(async () => {
 afterEach(() => {
   jest.useRealTimers();
 });
-
-/** A child linked to a phone, with optional protection status. */
-async function seedLinkedChild(extra: Record<string, unknown> = {}) {
-  await act(async () => {
-    firestoreMock.seed(CHILD_PATH, {
-      name: 'Ali',
-      status: 'connected',
-      deviceId: 'device-uid',
-      deviceModel: 'Xiaomi Redmi 12',
-      createdAt: timestampIn(-60 * MIN),
-      pairedAt: timestampIn(-60 * MIN),
-      lastSeenAt: timestampIn(-MIN),
-      ...extra,
-    });
-  });
-}
-
-async function seedToday(seen: number, hidden: number) {
-  await act(async () => {
-    firestoreMock.seed(`${CHILD_PATH}/days/${dayKey(Date.now())}`, {
-      seen,
-      hidden,
-      updatedAt: timestampIn(0),
-    });
-  });
-}
 
 async function expectCounts(seen: string, hidden: string) {
   expect(await screen.findByTestId('home-seen')).toHaveTextContent(seen);
@@ -58,46 +30,32 @@ describe('parent: daily Shorts counts', () => {
   });
 
   test("shows today's counts from the child's phone", async () => {
-    await seedLinkedChild();
-    await seedToday(14, 2);
+    await seedChild();
+    await seedDay({ seen: 14, hidden: 2 });
     await expectCounts('14', '2');
   });
 
   test('shows zero when there are no Shorts yet today', async () => {
-    await seedLinkedChild();
+    await seedChild();
     await expectCounts('0', '0');
   });
 
   test('updates live as the phone reports more', async () => {
-    await seedLinkedChild();
-    await seedToday(1, 0);
+    await seedChild();
+    await seedDay({ seen: 1, hidden: 0 });
     await expectCounts('1', '0');
-    await seedToday(2, 1);
+    await seedDay({ seen: 2, hidden: 1 });
     await expectCounts('2', '1');
   });
 
   test("ignores other days' counts", async () => {
-    await seedLinkedChild();
-    await act(async () => {
-      firestoreMock.seed(`${CHILD_PATH}/days/2000-01-01`, {
-        seen: 99,
-        hidden: 9,
-      });
-    });
+    await seedChild();
+    await seedDay({ seen: 99, hidden: 9 }, { day: '2000-01-01' });
     await expectCounts('0', '0');
   });
 
   test('a child waiting to be linked shows no counts', async () => {
-    await act(async () => {
-      firestoreMock.seed(CHILD_PATH, {
-        name: 'Ali',
-        status: 'waiting',
-        deviceId: null,
-        deviceModel: null,
-        createdAt: timestampIn(0),
-        pairedAt: null,
-      });
-    });
+    await seedChild({ linked: false });
     expect(await screen.findByText('Waiting to link')).toBeOnTheScreen();
     expect(screen.queryByTestId('home-seen')).toBeNull();
   });
@@ -109,36 +67,36 @@ describe('parent: protection turned off', () => {
   });
 
   test('warns when the child switched protection off, with the time', async () => {
-    await seedLinkedChild({
+    await seedChild({
       protectionOn: false,
-      protectionChangedAt: timestampIn(-5 * MIN),
+      protectionChangedAgoMs: 5.5 * MIN,
     });
     const warning = await screen.findByTestId('home-alert');
     expect(warning).toHaveTextContent('Protection turned off 5 min ago');
   });
 
   test('warns even without a time', async () => {
-    await seedLinkedChild({ protectionOn: false });
+    await seedChild({ protectionOn: false });
     expect(await screen.findByTestId('home-alert')).toHaveTextContent(
       /Protection is turned off/,
     );
   });
 
   test('no warning while protection is on or not reported yet', async () => {
-    await seedLinkedChild({ protectionOn: true });
+    await seedChild({ protectionOn: true });
     await screen.findByText('Online');
     expect(screen.queryByTestId('home-alert')).toBeNull();
 
-    await seedLinkedChild({});
+    await seedChild();
     expect(screen.queryByTestId('home-alert')).toBeNull();
   });
 
   test('the warning goes away when protection is switched back on', async () => {
-    await seedLinkedChild({ protectionOn: false });
+    await seedChild({ protectionOn: false });
     await screen.findByTestId('home-alert');
-    await seedLinkedChild({
+    await seedChild({
       protectionOn: true,
-      protectionChangedAt: timestampIn(0),
+      protectionChangedAgoMs: 0,
     });
     expect(screen.queryByTestId('home-alert')).toBeNull();
   });

@@ -1,5 +1,6 @@
 import {
   validateEmail,
+  validateEmailCode,
   validateName,
   validateNewPassword,
   validatePasswordMatch,
@@ -36,4 +37,10 @@ test('passwords must match', () => {
     'Passwords do not match.',
   );
   expect(validatePasswordMatch('abcdefgh', 'abcdefgh')).toBeNull();
+});
+
+test('email code has exactly 6 digits', () => {
+  expect(validateEmailCode('')).toBe('Enter the 6-digit code.');
+  expect(validateEmailCode('12345')).toBe('Enter the 6-digit code.');
+  expect(validateEmailCode('123456')).toBeNull();
 });

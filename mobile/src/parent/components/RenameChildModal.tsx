@@ -7,7 +7,7 @@ import {
   SecondaryButton,
   TextField,
 } from '../../shared/components';
-import { MAX_CHILD_NAME_LENGTH } from '../../pairing/familyRepository';
+import { MAX_CHILD_NAME_LENGTH } from '../../family/familyApi';
 import { colors, radius, spacing, typography } from '../../theme';
 
 type Props = {

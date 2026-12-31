@@ -1,14 +1,14 @@
-import { act, fireEvent, screen } from '@testing-library/react-native';
-import { dayKey } from '../src/reports/dayKey';
+import { fireEvent, screen } from '@testing-library/react-native';
 import {
-  firestoreMock,
+  announceChange,
+  PARENT,
   renderApp,
   resetAppState,
-  timestampIn,
+  seedChild as seedAnyChild,
+  seedDay,
+  supabaseMock,
 } from '../test-utils/helpers';
 
-const PARENT = { email: 'ayesha@example.com', displayName: 'Ayesha Khan' };
-const FAMILY = `families/uid-${PARENT.email}/children`;
 const MIN = 60 * 1000;
 
 beforeEach(async () => {
@@ -21,37 +21,24 @@ afterEach(() => {
 });
 
 /** A healthy linked phone; older children come first in the list. */
-async function seedChild(
+const seedChild = (
   id: string,
   name: string,
   ageMin: number,
-  extra: Record<string, unknown> = {},
-) {
-  await act(async () => {
-    firestoreMock.seed(`${FAMILY}/${id}`, {
-      name,
-      status: 'connected',
-      deviceId: `device-${id}`,
-      deviceModel: 'Phone',
-      createdAt: timestampIn(-ageMin * MIN),
-      pairedAt: timestampIn(-ageMin * MIN),
-      lastSeenAt: timestampIn(-MIN),
-      protectionOn: true,
-      uninstallProtectionOn: true,
-      usageAccessOn: true,
-      ...extra,
-    });
+  extra: Parameters<typeof seedAnyChild>[0] = {},
+) =>
+  seedAnyChild({
+    id,
+    name,
+    createdAgoMs: ageMin * MIN,
+    protectionOn: true,
+    uninstallProtectionOn: true,
+    usageAccessOn: true,
+    ...extra,
   });
-}
 
-async function seedSeen(id: string, seen: number) {
-  await act(async () => {
-    firestoreMock.seed(`${FAMILY}/${id}/days/${dayKey(Date.now())}`, {
-      seen,
-      hidden: 0,
-    });
-  });
-}
+const seedSeen = (childId: string, seen: number) =>
+  seedDay({ seen }, { childId });
 
 async function openHome() {
   await renderApp({ role: 'parent', user: PARENT });
@@ -107,10 +94,8 @@ describe('more than one child', () => {
     await openHome();
     await fireEvent.press(screen.getByTestId('child-switcher'));
     await fireEvent.press(screen.getByTestId('child-option-c2'));
-    await act(async () => {
-      const store = jest.requireMock('@react-native-firebase/firestore');
-      await store.deleteDoc({ type: 'doc', path: `${FAMILY}/c2` });
-    });
+    supabaseMock.removeChild('c2');
+    await announceChange();
     expect(screen.getByTestId('selected-child')).toHaveTextContent(
       "Ali's phone",
     );

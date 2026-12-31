@@ -1,16 +1,13 @@
 import { Alert } from 'react-native';
 import { act, fireEvent, screen } from '@testing-library/react-native';
+import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { APP_VERSION } from '../src/config/app';
-import {
-  authMock,
-  firestoreMock,
-  renderApp,
-  resetAppState,
-  timestampIn,
-} from '../test-utils/helpers';
+import { PASSWORD } from '../test-utils/fakeSupabase';
+import { renderApp, resetAppState, supabaseMock } from '../test-utils/helpers';
 
 const PARENT = { email: 'ayesha@example.com', displayName: 'Ayesha Khan' };
-const PARENT_UID = `uid-${PARENT.email}`;
+const DELETE = 'rpc/delete_my_account';
+const GOOGLE_EMAIL = 'google.user@gmail.com';
 
 beforeEach(async () => {
   jest.useFakeTimers();
@@ -82,63 +79,65 @@ describe('delete account', () => {
     alertSpy.mockRestore();
   });
 
-  async function seedFamily() {
-    await act(async () => {
-      firestoreMock.seed(`families/${PARENT_UID}`, { ownerId: PARENT_UID });
-      firestoreMock.seed(`families/${PARENT_UID}/children/child-1`, {
-        name: 'Ali',
-        status: 'connected',
-        deviceId: 'device-uid',
-        deviceModel: 'Phone',
-        createdAt: timestampIn(0),
-        pairedAt: timestampIn(0),
-      });
-      firestoreMock.seed(`families/${PARENT_UID}/children/child-1/days/x`, {
-        seen: 1,
-        hidden: 0,
-      });
-      firestoreMock.seed('devices/device-uid', {
-        familyId: PARENT_UID,
-        childId: 'child-1',
-      });
-    });
-  }
-
   async function startDelete() {
     await fireEvent.press(screen.getByTestId('delete-account-button'));
     await pressAlertButton(alertSpy, 'Continue');
     await screen.findByTestId('delete-dialog');
   }
 
-  test('deletes all data and the account after the password is confirmed', async () => {
-    await seedFamily();
-    await openSettings();
-    await startDelete();
+  async function confirmWith(password: string) {
     await fireEvent.changeText(
       screen.getByTestId('delete-password-input'),
-      authMock.password(),
+      password,
     );
     await fireEvent.press(screen.getByTestId('delete-confirm'));
+  }
+
+  test('deletes the account after the password is confirmed', async () => {
+    await openSettings();
+    await startDelete();
+    await confirmWith(PASSWORD);
 
     expect(await screen.findByTestId('login-screen')).toBeOnTheScreen();
-    expect(firestoreMock.paths()).toEqual([]);
+    expect(supabaseMock.account(PARENT.email)).toBeUndefined();
+    expect(supabaseMock.calls(DELETE)).toHaveLength(1);
   });
 
   test('a wrong password deletes nothing', async () => {
-    await seedFamily();
     await openSettings();
     await startDelete();
-    await fireEvent.changeText(
-      screen.getByTestId('delete-password-input'),
-      'wrong-password',
-    );
-    await fireEvent.press(screen.getByTestId('delete-confirm'));
+    await confirmWith('wrong-password');
 
     expect(await screen.findByTestId('delete-error')).toHaveTextContent(
       'Email or password is incorrect.',
     );
-    expect(firestoreMock.get(`families/${PARENT_UID}`)).toBeDefined();
-    expect(firestoreMock.get('devices/device-uid')).toBeDefined();
+    expect(supabaseMock.calls(DELETE)).toEqual([]);
+  });
+
+  test('a lost connection keeps the parent signed in, to try again', async () => {
+    await openSettings();
+    await startDelete();
+    supabaseMock.failNext(DELETE, 'unexpected_failure', 500);
+    await confirmWith(PASSWORD);
+    expect(await screen.findByTestId('delete-error')).toBeOnTheScreen();
+    expect(screen.getByTestId('settings')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByTestId('delete-confirm'));
+    expect(await screen.findByTestId('login-screen')).toBeOnTheScreen();
+  });
+
+  test('a lost reply after deleting is noticed on the next try', async () => {
+    await openSettings();
+    await startDelete();
+    supabaseMock.loseReply(DELETE);
+    await confirmWith(PASSWORD);
+    expect(await screen.findByTestId('delete-error')).toHaveTextContent(
+      /No internet connection/,
+    );
+
+    await fireEvent.press(screen.getByTestId('delete-confirm'));
+    expect(await screen.findByTestId('login-screen')).toBeOnTheScreen();
+    expect(supabaseMock.calls(DELETE)).toHaveLength(1);
   });
 
   test('asks for the password before trying', async () => {
@@ -148,25 +147,57 @@ describe('delete account', () => {
     expect(screen.getByTestId('delete-error')).toHaveTextContent(
       'Enter your password.',
     );
+    expect(supabaseMock.calls('/auth/')).toEqual([]);
   });
 
   test('cancelling the first question changes nothing', async () => {
-    await seedFamily();
     await openSettings();
     await fireEvent.press(screen.getByTestId('delete-account-button'));
     await pressAlertButton(alertSpy, 'Cancel');
     expect(screen.queryByTestId('delete-dialog')).toBeNull();
-    expect(firestoreMock.get(`families/${PARENT_UID}`)).toBeDefined();
+    expect(supabaseMock.account(PARENT.email)).toBeDefined();
   });
 
-  test('a Google account confirms with Google instead of a password', async () => {
-    authMock.setUser('google.user@gmail.com', 'Google User', 'google.com');
-    await renderApp({ role: 'parent' });
-    await fireEvent.press(await screen.findByTestId('tab-settings'));
-    expect(await screen.findByText('Signed in with Google')).toBeOnTheScreen();
-    await startDelete();
-    expect(screen.queryByTestId('delete-password-input')).toBeNull();
-    await fireEvent.press(screen.getByTestId('delete-confirm'));
-    expect(await screen.findByTestId('login-screen')).toBeOnTheScreen();
+  describe('with a Google account', () => {
+    beforeEach(async () => {
+      await supabaseMock.signIn(GOOGLE_EMAIL, 'Google User', {
+        provider: 'google',
+      });
+      await renderApp({ role: 'parent' });
+      await fireEvent.press(await screen.findByTestId('tab-settings'));
+      expect(
+        await screen.findByText('Signed in with Google'),
+      ).toBeOnTheScreen();
+      await startDelete();
+    });
+
+    test('confirms with Google instead of a password', async () => {
+      expect(screen.queryByTestId('delete-password-input')).toBeNull();
+      await fireEvent.press(screen.getByTestId('delete-confirm'));
+      expect(await screen.findByTestId('login-screen')).toBeOnTheScreen();
+      expect(supabaseMock.account(GOOGLE_EMAIL)).toBeUndefined();
+    });
+
+    test('choosing another Google account deletes and creates nothing', async () => {
+      jest.mocked(GoogleSignin.signIn).mockResolvedValueOnce({
+        type: 'success',
+        data: { idToken: 'other', user: { email: 'other@gmail.com' } },
+      } as Awaited<ReturnType<typeof GoogleSignin.signIn>>);
+      await fireEvent.press(screen.getByTestId('delete-confirm'));
+      expect(await screen.findByTestId('delete-error')).toHaveTextContent(
+        /That is a different account/,
+      );
+      expect(supabaseMock.calls('POST /auth/')).toEqual([]);
+      expect(supabaseMock.calls(DELETE)).toEqual([]);
+    });
+
+    test('closing the Google picker deletes nothing', async () => {
+      jest
+        .mocked(GoogleSignin.signIn)
+        .mockResolvedValueOnce({ type: 'cancelled', data: null });
+      await fireEvent.press(screen.getByTestId('delete-confirm'));
+      expect(screen.getByTestId('delete-dialog')).toBeOnTheScreen();
+      expect(supabaseMock.calls(DELETE)).toEqual([]);
+    });
   });
 });

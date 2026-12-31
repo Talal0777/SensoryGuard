@@ -7,6 +7,7 @@ import {
 } from 'react-native-safe-area-context';
 import { AuthProvider } from './auth/AuthProvider';
 import { RootNavigator } from './navigation/RootNavigator';
+import { FamilyProvider } from './parent/FamilyProvider';
 import { RoleProvider } from './shared/state/RoleProvider';
 import { colors } from './theme';
 
@@ -28,9 +29,11 @@ export default function App() {
       <KeyboardProvider>
         <RoleProvider>
           <AuthProvider>
-            <NavigationContainer theme={navigationTheme}>
-              <RootNavigator />
-            </NavigationContainer>
+            <FamilyProvider>
+              <NavigationContainer theme={navigationTheme}>
+                <RootNavigator />
+              </NavigationContainer>
+            </FamilyProvider>
           </AuthProvider>
         </RoleProvider>
       </KeyboardProvider>

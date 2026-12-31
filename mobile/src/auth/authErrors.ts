@@ -1,45 +1,61 @@
 import { statusCodes } from '@react-native-google-signin/google-signin';
+import { isConnectionError } from '../backend/network';
 
-const FIREBASE_MESSAGES: Record<string, string> = {
-  'auth/invalid-email': 'That email address is not valid.',
-  'auth/invalid-credential': 'Email or password is incorrect.',
-  'auth/user-not-found': 'Email or password is incorrect.',
-  'auth/wrong-password': 'Email or password is incorrect.',
-  'auth/email-already-in-use':
-    'An account with this email already exists. Try logging in.',
-  'auth/weak-password': 'That password is too weak. Use at least 8 characters.',
-  'auth/user-disabled': 'This account has been disabled.',
-  'auth/too-many-requests':
-    'Too many attempts. Please wait a few minutes and try again.',
-  'auth/network-request-failed':
-    'No internet connection. Check your connection and try again.',
-  'auth/account-exists-with-different-credential':
-    'This email is already registered with a different sign-in method.',
-  'auth/user-mismatch':
-    'That is a different account. Choose the account you are signed in with.',
-  'auth/requires-recent-login':
+const NO_INTERNET =
+  'No internet connection. Check your connection and try again.';
+const WRONG_LOGIN = 'Email or password is incorrect.';
+const EMAIL_TAKEN =
+  'An account with this email already exists. Try logging in.';
+const TOO_MANY = 'Too many attempts. Please wait a few minutes and try again.';
+
+/** Supabase's error codes, plus our own "different_account". */
+const MESSAGES: Record<string, string> = {
+  invalid_credentials: WRONG_LOGIN,
+  user_not_found: WRONG_LOGIN,
+  email_exists: EMAIL_TAKEN,
+  user_already_exists: EMAIL_TAKEN,
+  email_address_invalid: 'That email address is not valid.',
+  otp_expired:
+    'That code is wrong or has expired. Check it, or ask for a new one.',
+  weak_password:
+    'That password is too weak. Use at least 8 characters and avoid common passwords.',
+  user_banned: 'This account has been disabled.',
+  over_request_rate_limit: TOO_MANY,
+  over_email_send_rate_limit:
+    'Please wait a minute before asking for another email.',
+  recent_sign_in_required:
     'For your security, log out, log back in and try again.',
+  different_account:
+    'That is a different account. Choose the account you are signed in with.',
 };
 
 /** Google Sign-In error code meaning the app's SHA-1 or client ID is wrong. */
 const GOOGLE_DEVELOPER_ERROR = '10';
 
-function getCode(error: unknown): string | null {
-  if (typeof error === 'object' && error !== null && 'code' in error) {
-    const code = (error as { code: unknown }).code;
-    return code == null ? null : String(code);
-  }
-  return null;
+export function errorWithCode(code: string): Error & { code: string } {
+  return Object.assign(new Error(code), { code });
 }
 
-/** Turns any Firebase or Google Sign-In error into a sentence for the user. */
-export function getAuthErrorMessage(error: unknown): string {
-  const code = getCode(error);
-  if (code === null) {
-    return 'Something went wrong. Please try again.';
+/** The error's code, or null. Database functions put it in the message. */
+export function errorCode(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null) {
+    return null;
   }
-  if (code in FIREBASE_MESSAGES) {
-    return FIREBASE_MESSAGES[code];
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  if (typeof message === 'string' && message in MESSAGES) {
+    return message;
+  }
+  return code === undefined || code === null ? null : String(code);
+}
+
+/** Turns any Supabase or Google Sign-In error into a sentence for the user. */
+export function getAuthErrorMessage(error: unknown): string {
+  if (isConnectionError(error)) {
+    return NO_INTERNET;
+  }
+  const code = errorCode(error);
+  if (code !== null && code in MESSAGES) {
+    return MESSAGES[code];
   }
   if (code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
     return 'Google Play services is missing or out of date on this phone.';

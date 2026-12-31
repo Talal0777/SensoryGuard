@@ -2,12 +2,15 @@ package com.sensoryguard.protection
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.sensoryguard.BuildConfig
@@ -80,7 +83,7 @@ class ShortsAccessibilityService : AccessibilityService() {
         }
       }
 
-  /** Tells the parent every few minutes that protection is running. */
+  /** Tells the parent every minute that protection is running. */
   private val heartbeatLoop =
       object : Runnable {
         override fun run() {
@@ -475,6 +478,17 @@ class ShortsAccessibilityService : AccessibilityService() {
   }
 
   companion object {
+    /** True if SensoryGuard's accessibility service is switched on. */
+    fun isEnabled(context: Context): Boolean {
+      val expected = ComponentName(context, ShortsAccessibilityService::class.java)
+      val enabled =
+          Settings.Secure.getString(
+              context.contentResolver,
+              Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+          ) ?: return false
+      return enabled.split(':').any { ComponentName.unflattenFromString(it) == expected }
+    }
+
     const val YOUTUBE_PACKAGE = "com.google.android.youtube"
 
     /** Views that only exist while the Shorts player is on screen. */

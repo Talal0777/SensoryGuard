@@ -46,8 +46,15 @@ export function LoginScreen({ navigation }: RootScreenProps<'Login'>) {
 
     setSubmitting(true);
     try {
-      await logInWithEmail(email, password);
-      // The auth listener switches to the parent home screen.
+      const result = await logInWithEmail(email, password);
+      if (result === 'code-sent') {
+        setSubmitting(false);
+        navigation.navigate('EnterCode', {
+          email: email.trim(),
+          purpose: 'signup',
+        });
+      }
+      // Signed in: the auth listener switches to the parent home screen.
     } catch (e) {
       setFormError(getAuthErrorMessage(e));
       setSubmitting(false);

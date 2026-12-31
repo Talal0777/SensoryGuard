@@ -1,15 +1,11 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { STATUS_POLL_MS } from '../src/protection/useProtectionStatus';
 import {
-  firestoreMock,
   nativeProtection,
   protectionMock,
   renderApp,
   resetAppState,
-  timestampIn,
 } from '../test-utils/helpers';
-
-const PARENT_UID = 'uid-ayesha@example.com';
 
 beforeEach(async () => {
   jest.useFakeTimers();
@@ -22,22 +18,7 @@ afterEach(() => {
 
 /** Opens the child app on a phone that is already linked. */
 async function renderLinkedChild() {
-  firestoreMock.seed(`families/${PARENT_UID}/children/child-1`, {
-    name: 'Ali',
-    status: 'connected',
-    deviceId: 'device-uid',
-    deviceModel: 'Test Phone',
-    createdAt: timestampIn(0),
-    pairedAt: timestampIn(0),
-  });
-  firestoreMock.seed('devices/device-uid', {
-    familyId: PARENT_UID,
-    childId: 'child-1',
-    childName: 'Ali',
-    pairingCode: 'ABC234',
-    model: 'Test Phone',
-    pairedAt: timestampIn(0),
-  });
+  protectionMock.setLink({ childId: 'child-1', childName: 'Ali' });
   await renderApp({ role: 'child' });
   await screen.findByTestId('child-linked');
 }

@@ -4,7 +4,6 @@ import {
   type BottomTabBarProps,
 } from '@react-navigation/bottom-tabs';
 import { ChildList } from '../parent/components/ChildSwitcher';
-import { FamilyProvider } from '../parent/FamilyProvider';
 import { AlertsScreen } from '../parent/screens/AlertsScreen';
 import { ParentHomeScreen } from '../parent/screens/ParentHomeScreen';
 import { ReportsScreen } from '../parent/screens/ReportsScreen';
@@ -20,7 +19,7 @@ const renderTabBar = (props: BottomTabBarProps) => <TabBar {...props} />;
 /** The logged-in parent's main screens, with a floating tab bar. */
 export function ParentTabs() {
   return (
-    <FamilyProvider>
+    <>
       <Tab.Navigator
         tabBar={renderTabBar}
         // Android's back goes to Home first, then closes the app.
@@ -36,6 +35,6 @@ export function ParentTabs() {
         <Tab.Screen name="Settings" component={SettingsScreen} />
       </Tab.Navigator>
       <ChildList />
-    </FamilyProvider>
+    </>
   );
 }

@@ -100,4 +100,4 @@ export const disclosures: Record<ConsentStep, Disclosure> = {
 
 /** Where the information goes. True for every step. */
 export const STORAGE_NOTE =
-  "What your parent can see is saved in their SensoryGuard account, on Google Firebase. It is not used for ads. Your parent can delete it, and you can switch this off in this phone's settings.";
+  "What your parent can see is saved in their SensoryGuard account, in our database at Supabase, in Singapore. It is not used for ads. Your parent can delete it, and you can switch this off in this phone's settings.";

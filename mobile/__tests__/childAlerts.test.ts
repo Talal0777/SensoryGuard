@@ -3,7 +3,7 @@ import {
   NO_CONTACT_WARNING_MS,
 } from '../src/parent/childAlerts';
 import { summarize } from '../src/parent/screens/AlertsScreen';
-import type { ChildRecord } from '../src/pairing/types';
+import type { ChildRecord } from '../src/family/types';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60 * 1000;
@@ -14,7 +14,6 @@ function child(overrides: Partial<ChildRecord> = {}): ChildRecord {
     id: 'c1',
     name: 'Ali',
     status: 'connected',
-    deviceId: 'd1',
     deviceModel: 'Phone',
     createdAtMs: NOW - 10 * DAY,
     pairedAtMs: NOW - 10 * DAY,
@@ -26,6 +25,7 @@ function child(overrides: Partial<ChildRecord> = {}): ChildRecord {
     demoMode: false,
     dailyLimit: 0,
     screenTimeLimit: 0,
+    days: {},
     ...overrides,
   };
 }

@@ -3,7 +3,11 @@ import { BackHandler } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import App from '../src/App';
-import { firestoreMock, renderApp, resetAppState } from '../test-utils/helpers';
+import {
+  protectionMock,
+  renderApp,
+  resetAppState,
+} from '../test-utils/helpers';
 
 beforeEach(async () => {
   jest.useFakeTimers();
@@ -80,18 +84,7 @@ describe('child phone that is not linked yet: going back', () => {
 });
 
 test('a linked child phone has no way back to the role choice', async () => {
-  firestoreMock.seed('families/parent-1/children/child-1', {
-    name: 'Ali',
-    status: 'connected',
-    deviceId: 'device-uid',
-  });
-  firestoreMock.seed('devices/device-uid', {
-    familyId: 'parent-1',
-    childId: 'child-1',
-    childName: 'Ali',
-    pairingCode: 'ABC234',
-    model: 'Test Phone',
-  });
+  protectionMock.setLink({ childId: 'child-1', childName: 'Ali' });
   await renderApp({ role: 'child' });
   await screen.findByTestId('child-linked');
   expect(screen.queryByTestId('header-back')).toBeNull();

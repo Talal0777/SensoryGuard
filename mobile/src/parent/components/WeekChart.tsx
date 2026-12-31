@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
-import type { DayHistoryEntry } from '../../reports/useDayHistory';
+import type { DayHistoryEntry } from '../../reports/dayHistory';
 import { formatDuration, formatLimit } from '../../reports/formatDuration';
 import { SmoothBar } from '../../shared/components';
 import { colors, fonts, spacing, typography } from '../../theme';

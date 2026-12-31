@@ -1,5 +1,8 @@
 export const MIN_PASSWORD_LENGTH = 8;
 
+/** Must match "Email OTP length" in Supabase → Authentication → Email. */
+export const EMAIL_CODE_LENGTH = 6;
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Each validator returns an error message, or null when the value is fine. */
@@ -22,6 +25,12 @@ export function validateEmail(email: string): string | null {
     return 'Enter a valid email address.';
   }
   return null;
+}
+
+export function validateEmailCode(code: string): string | null {
+  return code.length === EMAIL_CODE_LENGTH
+    ? null
+    : `Enter the ${EMAIL_CODE_LENGTH}-digit code.`;
 }
 
 /** For login: only checks that something was typed. */

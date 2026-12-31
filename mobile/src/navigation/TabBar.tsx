@@ -27,9 +27,9 @@ export function useTabBarSpace(): number {
 /** Floating white tab bar. A red dot on Alerts means there are warnings. */
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const { bottom } = useSafeAreaInsets();
-  const { children, nowMs } = useFamily();
+  const { children, statusMs } = useFamily();
   const warnings = children.reduce(
-    (sum, child) => sum + getChildAlerts(child, nowMs).length,
+    (sum, child) => sum + getChildAlerts(child, statusMs).length,
     0,
   );
 

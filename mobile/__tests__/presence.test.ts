@@ -2,8 +2,8 @@ import {
   formatLastSeen,
   getPresence,
   ONLINE_WINDOW_MS,
-} from '../src/pairing/presence';
-import type { ChildRecord } from '../src/pairing/types';
+} from '../src/family/presence';
+import type { ChildRecord } from '../src/family/types';
 
 const NOW = 1_800_000_000_000;
 const MIN = 60 * 1000;
@@ -13,7 +13,6 @@ function child(overrides: Partial<ChildRecord>): ChildRecord {
     id: 'c1',
     name: 'Ali',
     status: 'connected',
-    deviceId: 'd1',
     deviceModel: 'Phone',
     createdAtMs: NOW - 60 * MIN,
     pairedAtMs: null,
@@ -25,6 +24,7 @@ function child(overrides: Partial<ChildRecord>): ChildRecord {
     demoMode: false,
     dailyLimit: 0,
     screenTimeLimit: 0,
+    days: {},
     ...overrides,
   };
 }

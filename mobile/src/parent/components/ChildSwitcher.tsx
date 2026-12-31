@@ -11,7 +11,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RootStackParamList } from '../../navigation/types';
-import type { ChildRecord } from '../../pairing/types';
+import type { ChildRecord } from '../../family/types';
 import { ChildAvatar, Icon, IconBadge } from '../../shared/components';
 import type { StatusTone } from '../../shared/components/StatusPill';
 import {
@@ -40,8 +40,8 @@ type Props = {
 
 /** Shows the selected child. Tapping it opens the list to switch or add. */
 export function ChildSwitcher({ child, variant }: Props) {
-  const { nowMs, setListOpen } = useFamily();
-  const { tone, label, detail } = describePresence(child, nowMs);
+  const { statusMs, setListOpen } = useFamily();
+  const { tone, label, detail } = describePresence(child, statusMs);
 
   return (
     <Pressable
@@ -99,7 +99,7 @@ export function ChildList() {
   const insets = useSafeAreaInsets();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { children, nowMs, selected, selectChild, listOpen, setListOpen } =
+  const { children, statusMs, selected, selectChild, listOpen, setListOpen } =
     useFamily();
   const onClose = () => setListOpen(false);
 
@@ -144,8 +144,8 @@ export function ChildList() {
           >
             {children.map(child => {
               const isSelected = child.id === selected?.id;
-              const { tone, label } = describePresence(child, nowMs);
-              const warnings = getChildAlerts(child, nowMs).length;
+              const { tone, label } = describePresence(child, statusMs);
+              const warnings = getChildAlerts(child, statusMs).length;
               const status =
                 warnings === 0
                   ? label
