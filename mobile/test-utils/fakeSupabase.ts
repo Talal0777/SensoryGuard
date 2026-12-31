@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { ChildRow } from '../src/family/familyApi';
 import {
   SESSION_KEY,
   SUPABASE_KEY,
@@ -31,6 +32,10 @@ export const PASSWORD = 'correct-password';
 export const EMAIL_CODE = '123456';
 const HOUR = 60 * 60;
 
+/** A row of the children table, with its phone and reports inside it. */
+export type FakeChild = ChildRow & { parent_id: string };
+
+let children: FakeChild[] = [];
 const accounts = new Map<string, Account>();
 const tokens = new Map<string, string>(); // token -> email
 let calls: Call[] = [];
@@ -112,9 +117,73 @@ const reply = (status: number, body?: unknown) =>
 const refuse = (status: number, code: string) =>
   reply(status, { code, message: code });
 
+const nowIso = () => new Date().toISOString();
+
+const newCode = (childId: string) => {
+  counter += 1;
+  const code = `ABC${String(222 + counter).replace(/[01]/g, '2')}`;
+  return reply(200, {
+    child_id: childId,
+    code,
+    expires_in_ms: 10 * 60 * 1000,
+  });
+};
+
+/** The tables, as the security rules show them to this parent. */
+function handleTable(
+  method: string,
+  table: string,
+  params: URLSearchParams,
+  body: Call['body'],
+  caller: Account | undefined,
+): Response {
+  if (!caller) {
+    return refuse(401, '42501');
+  }
+  const mine = children.filter(child => child.parent_id === caller.id);
+  const equals = (column: string) => params.get(column)?.replace('eq.', '');
+
+  if (method === 'GET' && table === 'children') {
+    const fromDay = (params.get('daily_reports.day') ?? '').replace('gte.', '');
+    return reply(
+      200,
+      mine.map(child => ({
+        ...child,
+        daily_reports: child.daily_reports.filter(({ day }) => day >= fromDay),
+      })),
+    );
+  }
+  if (method === 'PATCH' && table === 'children') {
+    const child = mine.find(({ id }) => id === equals('id'));
+    Object.assign(child ?? {}, body);
+    return reply(200, child ? [{ id: child.id }] : []);
+  }
+  if (method === 'DELETE' && table === 'children') {
+    children = children.filter(
+      child => !(mine.includes(child) && child.id === equals('id')),
+    );
+    return reply(204);
+  }
+  if (method === 'DELETE' && table === 'devices') {
+    mine
+      .filter(({ id }) => id === equals('child_id'))
+      .forEach(child => {
+        child.devices = null;
+      });
+    return reply(204);
+  }
+  throw new Error(`The fake Supabase does not know: ${method} ${table}`);
+}
+
 function handle(name: string, body: Call['body'], token: string): Response {
   const account = accounts.get(String(body.email));
   const caller = accounts.get(tokens.get(token) ?? '');
+
+  const [, method, table, query] =
+    name.match(/^(\w+) \/rest\/v1\/(\w+)\?(.*)$/) ?? [];
+  if (table) {
+    return handleTable(method, table, new URLSearchParams(query), body, caller);
+  }
 
   switch (name) {
     case 'POST /auth/v1/signup': {
@@ -185,6 +254,26 @@ function handle(name: string, body: Call['body'], token: string): Response {
       return reply(200, userOf(caller));
     case 'POST /auth/v1/logout?scope=local':
       return caller ? reply(204) : refuse(403, 'session_not_found');
+    case 'POST /rest/v1/rpc/create_child':
+      if (!caller) {
+        return refuse(401, '42501');
+      }
+      if (!children.some(({ id }) => id === body.p_child_id)) {
+        children.push({
+          id: body.p_child_id,
+          parent_id: caller.id,
+          name: body.p_name,
+          demo_mode: false,
+          daily_limit: 0,
+          screen_time_limit: 0,
+          created_at: nowIso(),
+          devices: null,
+          daily_reports: [],
+        });
+      }
+      return newCode(body.p_child_id);
+    case 'POST /rest/v1/rpc/issue_pairing_code':
+      return newCode(body.p_child_id);
     case 'POST /rest/v1/rpc/delete_my_account':
       if (!caller) {
         return refuse(401, 'PGRST301');
@@ -238,6 +327,7 @@ export const supabaseMock = {
   reset() {
     accounts.clear();
     tokens.clear();
+    children = [];
     calls = [];
     failures = [];
     loseReplyTo = null;
@@ -247,6 +337,16 @@ export const supabaseMock = {
     globalThis.fetch = fakeFetch as typeof fetch;
   },
   addAccount,
+  children: () => children,
+  /** Adds a child, or replaces the one with the same id. */
+  putChild(child: FakeChild) {
+    children = [...children.filter(({ id }) => id !== child.id), child].sort(
+      (a, b) => a.created_at.localeCompare(b.created_at),
+    );
+  },
+  removeChild(childId: string) {
+    children = children.filter(({ id }) => id !== childId);
+  },
   account: (email: string) => accounts.get(email),
   /** Saves a sign-in on the "phone", as if the parent logged in earlier. */
   async signIn(

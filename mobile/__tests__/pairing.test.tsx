@@ -1,18 +1,22 @@
 import { Alert } from 'react-native';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { PAIRING_CODE_TTL_MS } from '../src/pairing/pairingCode';
-import { HEARTBEAT_INTERVAL_MS } from '../src/pairing/presence';
+import { LINK_CHECK_MS } from '../src/pairing/usePhoneLink';
 import {
-  firestoreMock,
   nativeProtection,
+  PARENT,
+  protectionMock,
   renderApp,
   resetAppState,
+  savedChild,
   scanQr,
-  timestampIn,
+  seedChild,
+  seedDay,
+  supabaseMock,
 } from '../test-utils/helpers';
 
-const PARENT = { email: 'ayesha@example.com', displayName: 'Ayesha Khan' };
-const PARENT_UID = `uid-${PARENT.email}`;
+const ALI = { childId: 'child-1', childName: 'Ali' };
+const CREATE = 'rpc/create_child';
 
 beforeEach(async () => {
   jest.useFakeTimers();
@@ -27,40 +31,14 @@ async function type(testID: string, text: string) {
   await fireEvent.changeText(screen.getByTestId(testID), text);
 }
 
-/** Puts a waiting child and a code in the fake database, as a parent would. */
-async function seedCode({
-  code = 'ABC234',
-  expiresInMs = PAIRING_CODE_TTL_MS,
-  used = false,
-} = {}) {
-  await act(async () => {
-    seedCodeNow(code, expiresInMs, used);
-  });
+async function addAli() {
+  await fireEvent.press(await screen.findByTestId('add-first-child-button'));
+  await type('child-name-input', 'Ali');
+  await fireEvent.press(screen.getByTestId('create-code-button'));
 }
 
-function seedCodeNow(code: string, expiresInMs: number, used: boolean) {
-  firestoreMock.seed(`families/${PARENT_UID}/children/child-1`, {
-    name: 'Ali',
-    status: 'waiting',
-    deviceId: null,
-    deviceModel: null,
-    createdAt: timestampIn(0),
-    pairedAt: null,
-  });
-  firestoreMock.seed(`pairingCodes/${code}`, {
-    familyId: PARENT_UID,
-    childId: 'child-1',
-    childName: 'Ali',
-    used,
-    createdAt: timestampIn(0),
-    expiresAt: timestampIn(expiresInMs),
-  });
-}
-
-function issuedCode(): string {
-  const path = firestoreMock.paths().find(p => p.startsWith('pairingCodes/'));
-  return path!.split('/')[1];
-}
+const shownCode = () =>
+  screen.getByTestId('pairing-qr').props.accessibilityLabel.split('=')[1];
 
 describe('parent: adding a child', () => {
   beforeEach(async () => {
@@ -78,12 +56,9 @@ describe('parent: adding a child', () => {
   });
 
   test('creates the child and shows a QR code with a 6-character code', async () => {
-    await fireEvent.press(screen.getByTestId('add-first-child-button'));
-    await type('child-name-input', 'Ali');
-    await fireEvent.press(screen.getByTestId('create-code-button'));
-
+    await addAli();
     expect(await screen.findByTestId('add-child-code')).toBeOnTheScreen();
-    const code = issuedCode();
+    const code = shownCode();
     expect(code).toMatch(/^[A-Z2-9]{6}$/);
     expect(screen.getByTestId('pairing-code')).toHaveTextContent(
       `${code.slice(0, 3)} ${code.slice(3)}`,
@@ -96,53 +71,49 @@ describe('parent: adding a child', () => {
       'Expires in 10:00',
     );
     expect(screen.getByTestId('waiting-for-child')).toBeOnTheScreen();
-
-    const codeDoc = firestoreMock.get(`pairingCodes/${code}`);
-    expect(codeDoc).toMatchObject({
-      familyId: PARENT_UID,
-      childName: 'Ali',
-      used: false,
-    });
-    const child = firestoreMock.get(
-      `families/${PARENT_UID}/children/${codeDoc!.childId}`,
-    );
-    expect(child).toMatchObject({
-      name: 'Ali',
-      status: 'waiting',
-      deviceId: null,
-    });
+    expect(supabaseMock.children()).toMatchObject([
+      { name: 'Ali', devices: null },
+    ]);
   });
 
   test('shows "linked" the moment the child connects', async () => {
-    await fireEvent.press(screen.getByTestId('add-first-child-button'));
-    await type('child-name-input', 'Ali');
-    await fireEvent.press(screen.getByTestId('create-code-button'));
+    await addAli();
     await screen.findByTestId('add-child-code');
-
-    const { childId } = firestoreMock.get(`pairingCodes/${issuedCode()}`)!;
-    const childPath = `families/${PARENT_UID}/children/${childId}`;
-    await act(async () => {
-      firestoreMock.seed(childPath, {
-        ...firestoreMock.get(childPath),
-        status: 'connected',
-        deviceId: 'device-uid',
-        deviceModel: 'Xiaomi Redmi 12',
-      });
-    });
+    await seedChild({ id: supabaseMock.children()[0].id, createdAgoMs: 0 });
 
     expect(await screen.findByText("Ali's phone is linked")).toBeOnTheScreen();
     expect(screen.getByText(/Xiaomi Redmi 12/)).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByTestId('add-child-done'));
-    expect(await screen.findByText('Connected')).toBeOnTheScreen();
+    expect(await screen.findByText('Online')).toBeOnTheScreen();
+  });
+
+  test('notices the linked phone even if the live update is lost', async () => {
+    await addAli();
+    await screen.findByTestId('add-child-code');
+    const [child] = supabaseMock.children();
+    supabaseMock.putChild({
+      ...child,
+      devices: {
+        model: 'Phone',
+        paired_at: child.created_at,
+        last_seen_at: child.created_at,
+        protection_on: null,
+        protection_changed_at: null,
+        uninstall_protection_on: null,
+        usage_access_on: null,
+      },
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.getByTestId('add-child-linked')).toBeOnTheScreen();
   });
 
   test('the code expires after 10 minutes and can be renewed', async () => {
-    await fireEvent.press(screen.getByTestId('add-first-child-button'));
-    await type('child-name-input', 'Ali');
-    await fireEvent.press(screen.getByTestId('create-code-button'));
+    await addAli();
     await screen.findByTestId('add-child-code');
-    const firstCode = issuedCode();
+    const firstCode = shownCode();
 
     await act(async () => {
       jest.advanceTimersByTime(PAIRING_CODE_TTL_MS + 1000);
@@ -151,42 +122,45 @@ describe('parent: adding a child', () => {
 
     await fireEvent.press(screen.getByTestId('new-code-button'));
     expect(await screen.findByTestId('code-countdown')).toBeOnTheScreen();
-    const codes = firestoreMock
-      .paths()
-      .filter(p => p.startsWith('pairingCodes/'));
-    expect(codes).toHaveLength(2);
-    expect(codes).toContain(`pairingCodes/${firstCode}`);
+    expect(shownCode()).not.toBe(firstCode);
+    expect(supabaseMock.children()).toHaveLength(1);
   });
 
-  test('explains when the code cannot be created', async () => {
-    // Every attempt (the app retries with new codes) fails, e.g. no internet.
-    const { writeBatch } = jest.requireMock('@react-native-firebase/firestore');
-    const failingBatch = () => ({
-      set: jest.fn(),
-      update: jest.fn(),
-      commit: jest.fn(async () => {
-        throw Object.assign(new Error('offline'), {
-          code: 'firestore/unavailable',
-        });
-      }),
-    });
-    writeBatch
-      .mockImplementationOnce(failingBatch)
-      .mockImplementationOnce(failingBatch)
-      .mockImplementationOnce(failingBatch);
-
-    await fireEvent.press(screen.getByTestId('add-first-child-button'));
-    await type('child-name-input', 'Ali');
-    await fireEvent.press(screen.getByTestId('create-code-button'));
-
+  test('explains when the code cannot be created, then works', async () => {
+    supabaseMock.failNext(CREATE, 'unexpected_failure', 500);
+    await addAli();
     expect(
       await screen.findByText(/Couldn't create a link code/),
     ).toBeOnTheScreen();
     expect(screen.getByTestId('add-child-name')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByTestId('create-code-button'));
+    expect(await screen.findByTestId('add-child-code')).toBeOnTheScreen();
+  });
+
+  test('a lost reply never adds the child twice', async () => {
+    supabaseMock.loseReply(CREATE);
+    await addAli();
+    await screen.findByText(/Couldn't create a link code/);
+    expect(supabaseMock.children()).toHaveLength(1);
+
+    // The parent also corrects the name before trying again.
+    await type('child-name-input', 'Ali Khan');
+    await fireEvent.press(screen.getByTestId('create-code-button'));
+    expect(await screen.findByText("Link Ali Khan's phone")).toBeOnTheScreen();
+    expect(supabaseMock.children()).toMatchObject([{ name: 'Ali Khan' }]);
+  });
+
+  test('says when the account has the most children allowed', async () => {
+    supabaseMock.failNext(CREATE, 'too_many_children');
+    await addAli();
+    expect(
+      await screen.findByText(/the most children one account can have/),
+    ).toBeOnTheScreen();
   });
 
   test('a waiting child in the list opens a fresh code', async () => {
-    await seedCode();
+    await seedChild({ linked: false });
     expect(await screen.findByText('Waiting to link')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('show-code-button'));
     expect(await screen.findByTestId('add-child-code')).toBeOnTheScreen();
@@ -208,56 +182,48 @@ describe("child's phone: linking", () => {
     ).toBeOnTheScreen();
   });
 
-  test('links with a typed code and updates all three documents', async () => {
-    await seedCode();
-    await type('pairing-code-input', 'abc 234');
+  async function tryCode(code: string) {
+    await type('pairing-code-input', code);
     await fireEvent.press(screen.getByTestId('link-button'));
+  }
 
+  test('links with a typed code', async () => {
+    protectionMock.setCode('ABC234', ALI);
+    await tryCode('abc 234');
     expect(await screen.findByTestId('child-linked')).toBeOnTheScreen();
     expect(screen.getByText('Hi, Ali')).toBeOnTheScreen();
     expect(screen.getByText('Linked to your parent')).toBeOnTheScreen();
-
-    expect(firestoreMock.get('pairingCodes/ABC234')).toMatchObject({
-      used: true,
-      usedBy: 'device-uid',
-    });
-    expect(firestoreMock.get('devices/device-uid')).toMatchObject({
-      familyId: PARENT_UID,
-      childId: 'child-1',
-      childName: 'Ali',
-      pairingCode: 'ABC234',
-    });
-    expect(
-      firestoreMock.get(`families/${PARENT_UID}/children/child-1`),
-    ).toMatchObject({ status: 'connected', deviceId: 'device-uid' });
+    expect(nativeProtection.linkPhone).toHaveBeenCalledWith('ABC234');
   });
 
-  test('explains an unknown code', async () => {
-    await type('pairing-code-input', 'ZZZ999');
-    await fireEvent.press(screen.getByTestId('link-button'));
+  test.each([
+    ['not_found', /That code was not found/],
+    ['expired', /That code has expired/],
+    ['used', /already been used/],
+    ['too_many_attempts', /Wait 15 minutes/],
+    ['something_new', /Something went wrong/],
+  ])('explains the problem "%s"', async (problem, message) => {
+    protectionMock.setCode('ABC234', problem);
+    await tryCode('ABC234');
+    expect(await screen.findByText(message)).toBeOnTheScreen();
+    expect(screen.getByTestId('child-link')).toBeOnTheScreen();
+  });
+
+  test('explains a missing connection, and works on the next try', async () => {
+    protectionMock.setCode('ABC234', ALI);
+    protectionMock.setOffline(true);
+    await tryCode('ABC234');
     expect(
-      await screen.findByText(
-        'That code was not found. Check it and try again.',
-      ),
+      await screen.findByText(/Check your internet connection/),
     ).toBeOnTheScreen();
-  });
 
-  test('explains an expired code', async () => {
-    await seedCode({ expiresInMs: -1000 });
-    await type('pairing-code-input', 'ABC234');
+    protectionMock.setOffline(false);
     await fireEvent.press(screen.getByTestId('link-button'));
-    expect(await screen.findByText(/That code has expired/)).toBeOnTheScreen();
-  });
-
-  test('explains a code that was already used', async () => {
-    await seedCode({ used: true });
-    await type('pairing-code-input', 'ABC234');
-    await fireEvent.press(screen.getByTestId('link-button'));
-    expect(await screen.findByText(/already been used/)).toBeOnTheScreen();
+    expect(await screen.findByTestId('child-linked')).toBeOnTheScreen();
   });
 
   test('links by scanning the QR code', async () => {
-    await seedCode();
+    protectionMock.setCode('ABC234', ALI);
     await fireEvent.press(screen.getByTestId('scan-qr-button'));
     expect(await screen.findByTestId('scan-screen')).toBeOnTheScreen();
 
@@ -270,37 +236,26 @@ describe("child's phone: linking", () => {
       scanQr('sensoryguard://pair?code=ABC234');
     });
     expect(await screen.findByTestId('child-linked')).toBeOnTheScreen();
-    expect(firestoreMock.get('devices/device-uid')).toBeDefined();
   });
 
   test('a second tap while linking is ignored', async () => {
-    await seedCode();
-    const firestore = jest.requireMock('@react-native-firebase/firestore');
-
-    // Hold the first link request open until we release it.
-    let release!: () => void;
-    const gate = new Promise<void>(resolve => {
-      release = resolve;
-    });
-    const realWriteBatch = firestore.writeBatch.getMockImplementation();
-    firestore.writeBatch.mockImplementationOnce((db: unknown) => {
-      const batch = realWriteBatch(db);
-      const commit = batch.commit;
-      batch.commit = () => gate.then(commit);
-      return batch;
-    });
-
+    let finish!: (link: object) => void;
+    nativeProtection.linkPhone.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+    );
     await type('pairing-code-input', 'ABC234');
     await fireEvent.press(screen.getByTestId('link-button')); // starts linking
     await fireEvent.press(screen.getByTestId('link-button')); // ignored
-
     await act(async () => {
-      release();
+      protectionMock.setLink(ALI);
+      finish({ status: 'linked', ...ALI });
     });
 
     expect(await screen.findByTestId('child-linked')).toBeOnTheScreen();
-    expect(firestore.getDoc).toHaveBeenCalledTimes(1);
-    expect(firestore.writeBatch).toHaveBeenCalledTimes(1);
+    expect(nativeProtection.linkPhone).toHaveBeenCalledTimes(1);
   });
 
   test('waits for the camera, then explains if there is none', async () => {
@@ -325,45 +280,22 @@ describe("child's phone: linking", () => {
     expect(await screen.findByTestId('mock-camera')).toBeOnTheScreen();
   });
 
-  test('stays linked after the app restarts', async () => {
-    await seedCode();
-    await type('pairing-code-input', 'ABC234');
-    await fireEvent.press(screen.getByTestId('link-button'));
+  test('stays linked after the app restarts, also without internet', async () => {
+    protectionMock.setCode('ABC234', ALI);
+    await tryCode('ABC234');
     await screen.findByTestId('child-linked');
 
     await screen.unmount();
+    protectionMock.setOffline(true);
     await renderApp();
     expect(await screen.findByTestId('child-linked')).toBeOnTheScreen();
   });
 });
 
-const CHILD_PATH = `families/${PARENT_UID}/children/child-1`;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** A child already linked to the phone "device-uid". */
-async function seedLinkedChild(lastSeenAgoMs: number | null) {
-  await act(async () => {
-    firestoreMock.seed(CHILD_PATH, {
-      name: 'Ali',
-      status: 'connected',
-      deviceId: 'device-uid',
-      deviceModel: 'Xiaomi Redmi 12',
-      createdAt: timestampIn(-DAY_MS),
-      pairedAt: timestampIn(-DAY_MS),
-      ...(lastSeenAgoMs === null
-        ? {}
-        : { lastSeenAt: timestampIn(-lastSeenAgoMs) }),
-    });
-    firestoreMock.seed('devices/device-uid', {
-      familyId: PARENT_UID,
-      childId: 'child-1',
-      childName: 'Ali',
-      pairingCode: 'ABC234',
-      model: 'Xiaomi Redmi 12',
-      pairedAt: timestampIn(-DAY_MS),
-    });
-  });
-}
+const seedLinkedChild = (lastSeenAgoMs: number) =>
+  seedChild({ createdAgoMs: DAY_MS, lastSeenAgoMs });
 
 type AlertButton = { text: string; onPress?: () => void };
 
@@ -388,7 +320,7 @@ describe('parent: online status', () => {
   });
 
   test('shows Offline with "last seen" when the phone stopped reporting', async () => {
-    await seedLinkedChild(3 * 60 * 60 * 1000);
+    await seedLinkedChild(3.5 * 60 * 60 * 1000);
     expect(await screen.findByText('Offline')).toBeOnTheScreen();
     expect(screen.getByTestId('child-presence')).toHaveTextContent(
       /Last seen 3 h ago · Xiaomi Redmi 12/,
@@ -399,7 +331,7 @@ describe('parent: online status', () => {
     await seedLinkedChild(0);
     expect(await screen.findByText('Online')).toBeOnTheScreen();
     await act(async () => {
-      jest.advanceTimersByTime(2 * 60 * 1000);
+      await jest.advanceTimersByTimeAsync(2 * 60 * 1000);
     });
     expect(screen.getByText('Online')).toBeOnTheScreen();
     await act(async () => {
@@ -438,46 +370,23 @@ describe('parent: unlinking and removing', () => {
     await pressAlertButton(alertSpy, 'Unlink');
 
     expect(await screen.findByTestId('detail-waiting')).toBeOnTheScreen();
-    expect(firestoreMock.get(CHILD_PATH)).toMatchObject({
-      status: 'waiting',
-      deviceId: null,
-      deviceModel: null,
-      pairedAt: null,
-      lastSeenAt: null,
-      protectionOn: null,
-      protectionChangedAt: null,
-      uninstallProtectionOn: null,
-    });
-    expect(firestoreMock.get('devices/device-uid')).toBeUndefined();
+    expect(savedChild()!.devices).toBeNull();
   });
 
   test('removes a child, their daily reports and unlinks their phone', async () => {
     await seedLinkedChild(60 * 1000);
-    await act(async () => {
-      firestoreMock.seed(`${CHILD_PATH}/days/2026-12-16`, {
-        seen: 4,
-        hidden: 1,
-      });
-      firestoreMock.seed(`${CHILD_PATH}/days/2026-12-17`, {
-        seen: 2,
-        hidden: 0,
-      });
-    });
+    await seedDay({ seen: 4, hidden: 1 });
     await openChild();
     await fireEvent.press(screen.getByTestId('detail-remove'));
     await pressAlertButton(alertSpy, 'Remove');
 
     // Back on the home screen, with no children left.
     expect(await screen.findByTestId('children-empty')).toBeOnTheScreen();
-    expect(firestoreMock.get(CHILD_PATH)).toBeUndefined();
-    expect(firestoreMock.get('devices/device-uid')).toBeUndefined();
-    expect(
-      firestoreMock.paths().filter(path => path.startsWith(CHILD_PATH)),
-    ).toEqual([]);
+    expect(supabaseMock.children()).toEqual([]);
   });
 
   test('a waiting child can be removed but has no phone to unlink', async () => {
-    await seedCode();
+    await seedChild({ linked: false });
     await openChild('child-details-row');
     expect(screen.queryByTestId('detail-unlink')).toBeNull();
     expect(screen.getByTestId('detail-remove')).toBeOnTheScreen();
@@ -488,79 +397,57 @@ describe('parent: unlinking and removing', () => {
     await openChild();
     await fireEvent.press(screen.getByTestId('detail-unlink'));
     await pressAlertButton(alertSpy, 'Cancel');
-    expect(firestoreMock.get(CHILD_PATH)).toMatchObject({
-      status: 'connected',
-    });
+    expect(savedChild()!.devices).not.toBeNull();
   });
 
   test('explains when unlinking fails', async () => {
     await seedLinkedChild(60 * 1000);
     await openChild();
     await fireEvent.press(screen.getByTestId('detail-unlink'));
-    firestoreMock.failNextCommit('firestore/unavailable');
+    supabaseMock.failNext('DELETE', 'unexpected_failure', 500);
     await pressAlertButton(alertSpy, 'Unlink');
     expect(alertSpy).toHaveBeenLastCalledWith(
       "Couldn't unlink the phone",
       'Check your internet connection and try again.',
     );
-    expect(firestoreMock.get(CHILD_PATH)).toMatchObject({
-      status: 'connected',
-    });
+    expect(savedChild()!.devices).not.toBeNull();
   });
 });
 
-describe("child's phone: heartbeat", () => {
-  test('tells the protection service its link and reports every few minutes', async () => {
+describe("child's phone: keeping in touch", () => {
+  beforeEach(async () => {
+    protectionMock.setLink(ALI);
     await renderApp({ role: 'child' });
-    await screen.findByTestId('child-link');
-    await seedCode();
-    await type('pairing-code-input', 'ABC234');
-    await fireEvent.press(screen.getByTestId('link-button'));
     await screen.findByTestId('child-linked');
-
-    expect(nativeProtection.setLink).toHaveBeenLastCalledWith(
-      PARENT_UID,
-      'child-1',
-    );
-    expect(nativeProtection.sendHeartbeat).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      jest.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
-    });
-    expect(nativeProtection.sendHeartbeat).toHaveBeenCalledTimes(2);
   });
 
-  test('clears the link in the protection service when unlinked', async () => {
-    await seedLinkedChild(60 * 1000);
-    await renderApp({ role: 'child' });
-    await screen.findByTestId('child-linked');
-    expect(nativeProtection.setLink).toHaveBeenLastCalledWith(
-      PARENT_UID,
-      'child-1',
-    );
-
-    await act(async () => {
-      const store = jest.requireMock('@react-native-firebase/firestore');
-      await store.deleteDoc({ type: 'doc', path: 'devices/device-uid' });
+  const wait = (ms: number) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
     });
-    await screen.findByTestId('child-link');
-    expect(nativeProtection.setLink).toHaveBeenLastCalledWith('', '');
+
+  test('reports when opened and regularly while open', async () => {
+    const before = nativeProtection.syncNow.mock.calls.length;
+    expect(before).toBeGreaterThan(0);
+    await wait(LINK_CHECK_MS);
+    expect(nativeProtection.syncNow).toHaveBeenCalledTimes(before + 1);
   });
 
   test('goes back to the link screen when the parent unlinks it', async () => {
-    await seedLinkedChild(60 * 1000);
-    await renderApp({ role: 'child' });
-    expect(await screen.findByTestId('child-linked')).toBeOnTheScreen();
-
-    await act(async () => {
-      firestoreMock.seed(CHILD_PATH, {
-        ...firestoreMock.get(CHILD_PATH),
-        status: 'waiting',
-        deviceId: null,
-      });
-      const store = jest.requireMock('@react-native-firebase/firestore');
-      await store.deleteDoc({ type: 'doc', path: 'devices/device-uid' });
-    });
+    protectionMock.setLink(null);
+    await wait(LINK_CHECK_MS);
     expect(await screen.findByTestId('child-link')).toBeOnTheScreen();
+  });
+
+  test('stays linked while there is no internet', async () => {
+    protectionMock.setOffline(true);
+    await wait(4 * LINK_CHECK_MS);
+    expect(screen.getByTestId('child-linked')).toBeOnTheScreen();
+  });
+
+  test("follows the child's new name", async () => {
+    protectionMock.setLink({ ...ALI, childName: 'Ali Khan' });
+    await wait(LINK_CHECK_MS);
+    expect(screen.getByText('Hi, Ali Khan')).toBeOnTheScreen();
   });
 });

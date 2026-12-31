@@ -8,26 +8,6 @@ jest.mock(
   () => require('react-native-safe-area-context/jest/mock').default,
 );
 
-/** Fake Firebase Auth: only the child phone's anonymous sign-in is left. */
-jest.mock('@react-native-firebase/auth', () => {
-  const mockAuth = { currentUser: null };
-  return {
-    getAuth: jest.fn(() => mockAuth),
-    signInAnonymously: jest.fn(async () => {
-      mockAuth.currentUser = { uid: 'device-uid', isAnonymous: true };
-      return { user: mockAuth.currentUser };
-    }),
-    signOut: jest.fn(async () => {
-      mockAuth.currentUser = null;
-    }),
-    __mock: {
-      reset() {
-        mockAuth.currentUser = null;
-      },
-    },
-  };
-});
-
 /** Fake Google Sign-In: always picks a test account unless told otherwise. */
 jest.mock('@react-native-google-signin/google-signin', () => {
   const { Pressable, Text } = require('react-native');
@@ -76,190 +56,22 @@ jest.mock('react-native-keyboard-controller', () =>
 );
 
 /**
- * Fake Firestore kept in memory. Supports the calls the app makes:
- * doc, collection, query/orderBy, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
- * writeBatch (set/update/delete) and onSnapshot.
- * Tests use __mock to seed data, read it back, or make the next write fail.
+ * Fake live connection to the database: tests announce changes with
+ * __mock.announce(). Requests go to the fake server in test-utils.
  */
-jest.mock('@react-native-firebase/firestore', () => {
-  class Timestamp {
-    constructor(ms) {
-      this.ms = ms;
-    }
-    static fromMillis(ms) {
-      return new Timestamp(ms);
-    }
-    static now() {
-      return new Timestamp(Date.now());
-    }
-    toMillis() {
-      return this.ms;
-    }
-  }
-  const SERVER_TIMESTAMP = { __serverTimestamp: true };
-  const mockStore = new Map();
+jest.mock('./src/backend/liveUpdates', () => {
   const mockListeners = new Set();
-  const mockFailures = { nextCommit: null };
-  let mockAutoId = 0;
-
-  const db = { __fake: true };
-  const join = segments => segments.join('/');
-  const parentPath = path => path.split('/').slice(0, -1).join('/');
-
-  const resolve = data => {
-    const out = {};
-    Object.keys(data).forEach(key => {
-      out[key] = data[key] === SERVER_TIMESTAMP ? Timestamp.now() : data[key];
-    });
-    return out;
-  };
-
-  const docSnapshot = path => {
-    const data = mockStore.get(path);
-    return {
-      id: path.split('/').pop(),
-      exists: () => data !== undefined,
-      data: () => (data ? { ...data } : undefined),
-    };
-  };
-
-  const querySnapshot = (collectionPath, sort) => {
-    let docs = [...mockStore.keys()]
-      .filter(path => parentPath(path) === collectionPath)
-      .map(docSnapshot);
-    if (sort) {
-      docs = docs.sort((a, b) => {
-        const av = a.data()[sort.field];
-        const bv = b.data()[sort.field];
-        const an = av && av.toMillis ? av.toMillis() : 0;
-        const bn = bv && bv.toMillis ? bv.toMillis() : 0;
-        return sort.dir === 'desc' ? bn - an : an - bn;
-      });
-    }
-    return { docs, size: docs.length, empty: docs.length === 0 };
-  };
-
-  const notifyAll = () => mockListeners.forEach(listener => listener());
-
-  const applyWrite = write => {
-    if (write.type === 'set') {
-      const base = write.merge ? mockStore.get(write.ref.path) || {} : {};
-      mockStore.set(write.ref.path, { ...base, ...resolve(write.data) });
-    } else if (write.type === 'update') {
-      const current = mockStore.get(write.ref.path);
-      if (!current) {
-        throw Object.assign(new Error('not-found'), {
-          code: 'firestore/not-found',
-        });
-      }
-      mockStore.set(write.ref.path, { ...current, ...resolve(write.data) });
-    } else if (write.type === 'delete') {
-      mockStore.delete(write.ref.path);
-    }
-  };
-
-  const commitWrites = async writes => {
-    if (mockFailures.nextCommit) {
-      const code = mockFailures.nextCommit;
-      mockFailures.nextCommit = null;
-      throw Object.assign(new Error(code), { code });
-    }
-    // Like Firestore, a batch is all-or-nothing: check before applying.
-    const exists = new Set(mockStore.keys());
-    writes.forEach(write => {
-      if (write.type === 'update' && !exists.has(write.ref.path)) {
-        throw Object.assign(new Error('not-found'), {
-          code: 'firestore/not-found',
-        });
-      }
-      if (write.type === 'set') {
-        exists.add(write.ref.path);
-      } else if (write.type === 'delete') {
-        exists.delete(write.ref.path);
-      }
-    });
-    writes.forEach(applyWrite);
-    notifyAll();
-  };
-
   return {
-    Timestamp,
-    getFirestore: jest.fn(() => db),
-    serverTimestamp: jest.fn(() => SERVER_TIMESTAMP),
-    collection: jest.fn((_db, ...segments) => ({
-      type: 'collection',
-      path: join(segments),
-    })),
-    doc: jest.fn((first, ...segments) => {
-      if (first && first.type === 'collection') {
-        mockAutoId += 1;
-        const id = `auto-${mockAutoId}`;
-        return { type: 'doc', path: `${first.path}/${id}`, id };
-      }
-      const path = join(segments);
-      return { type: 'doc', path, id: segments[segments.length - 1] };
-    }),
-    orderBy: jest.fn((field, dir = 'asc') => ({ field, dir })),
-    query: jest.fn((collectionRef, sort) => ({
-      type: 'query',
-      path: collectionRef.path,
-      sort,
-    })),
-    getDoc: jest.fn(async ref => docSnapshot(ref.path)),
-    getDocs: jest.fn(async target => querySnapshot(target.path, target.sort)),
-    setDoc: jest.fn(async (ref, data, options = {}) =>
-      commitWrites([{ type: 'set', ref, data, merge: !!options.merge }]),
-    ),
-    updateDoc: jest.fn(async (ref, data) =>
-      commitWrites([{ type: 'update', ref, data }]),
-    ),
-    deleteDoc: jest.fn(async ref => commitWrites([{ type: 'delete', ref }])),
-    writeBatch: jest.fn(() => {
-      const writes = [];
-      return {
-        set(ref, data, options = {}) {
-          writes.push({ type: 'set', ref, data, merge: !!options.merge });
-        },
-        update(ref, data) {
-          writes.push({ type: 'update', ref, data });
-        },
-        delete(ref) {
-          writes.push({ type: 'delete', ref });
-        },
-        commit: () => commitWrites(writes),
-      };
-    }),
-    onSnapshot: jest.fn((target, next) => {
-      const emit = () =>
-        next(
-          target.type === 'doc'
-            ? docSnapshot(target.path)
-            : querySnapshot(target.path, target.sort),
-        );
-      mockListeners.add(emit);
-      emit();
-      return () => mockListeners.delete(emit);
+    listenToChannel: jest.fn((topic, event, listener) => {
+      mockListeners.add(listener);
+      return () => mockListeners.delete(listener);
     }),
     __mock: {
-      reset() {
-        mockStore.clear();
-        mockListeners.clear();
-        mockFailures.nextCommit = null;
-        mockAutoId = 0;
-      },
-      seed(path, data) {
-        mockStore.set(path, data);
-        notifyAll();
-      },
-      get(path) {
-        return mockStore.get(path);
-      },
-      paths() {
-        return [...mockStore.keys()];
-      },
-      failNextCommit(code) {
-        mockFailures.nextCommit = code;
-      },
+      announce: () => mockListeners.forEach(({ onMessage }) => onMessage()),
+      reconnect: () =>
+        mockListeners.forEach(({ onConnected }) => onConnected()),
+      listeners: () => mockListeners.size,
+      reset: () => mockListeners.clear(),
     },
   };
 });
@@ -324,6 +136,14 @@ jest.mock('./src/native/NativeProtection', () => {
     debugInfo: '',
   };
   const mockStatus = { ...initial };
+  const unlinked = { status: 'unlinked', childId: '', childName: '' };
+  const mockPhone = { link: unlinked, codes: {}, offline: false };
+  const ifOnline = answer => {
+    if (mockPhone.offline) {
+      throw new Error('no_answer');
+    }
+    return answer();
+  };
   return {
     __esModule: true,
     default: {
@@ -332,15 +152,40 @@ jest.mock('./src/native/NativeProtection', () => {
       openAppSettings: jest.fn(),
       openUsageAccessSettings: jest.fn(),
       enableUninstallProtection: jest.fn(),
-      setLink: jest.fn(),
-      sendHeartbeat: jest.fn(),
+      getLink: jest.fn(async () => mockPhone.link),
+      syncNow: jest.fn(async () => ifOnline(() => mockPhone.link)),
+      linkPhone: jest.fn(async code =>
+        ifOnline(() => {
+          const answer = mockPhone.codes[code] ?? 'not_found';
+          if (typeof answer === 'string') {
+            return { ...unlinked, status: answer };
+          }
+          mockPhone.link = { status: 'linked', ...answer };
+          return mockPhone.link;
+        }),
+      ),
     },
     __mock: {
       set(partial) {
         Object.assign(mockStatus, partial);
       },
+      /** What a code does: a child to link to, or a problem like "used". */
+      setCode(code, answer) {
+        mockPhone.codes[code] = answer;
+      },
+      setLink(child) {
+        mockPhone.link = child ? { status: 'linked', ...child } : unlinked;
+      },
+      setOffline(offline) {
+        mockPhone.offline = offline;
+      },
       reset() {
         Object.assign(mockStatus, initial);
+        Object.assign(mockPhone, {
+          link: unlinked,
+          codes: {},
+          offline: false,
+        });
       },
     },
   };

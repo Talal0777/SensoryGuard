@@ -1,33 +1,11 @@
 import {
   buildPairingQrValue,
   formatPairingCode,
-  generatePairingCode,
   isValidPairingCode,
   normalizePairingCode,
-  PAIRING_CODE_ALPHABET,
-  PAIRING_CODE_LENGTH,
   parsePairingQrValue,
 } from '../src/pairing/pairingCode';
 import { formatCountdown } from '../src/shared/hooks/useNow';
-
-test('generates codes of the right length from the safe alphabet', () => {
-  for (let i = 0; i < 200; i++) {
-    const code = generatePairingCode();
-    expect(code).toHaveLength(PAIRING_CODE_LENGTH);
-    expect(isValidPairingCode(code)).toBe(true);
-  }
-});
-
-test('uses the whole alphabet range, including the last character', () => {
-  expect(generatePairingCode(() => 0)).toBe('AAAAAA');
-  expect(generatePairingCode(() => 0.9999)).toBe(
-    PAIRING_CODE_ALPHABET.slice(-1).repeat(PAIRING_CODE_LENGTH),
-  );
-});
-
-test('never uses look-alike characters', () => {
-  expect(PAIRING_CODE_ALPHABET).not.toMatch(/[01OIL]/);
-});
 
 test('normalizes typed codes', () => {
   expect(normalizePairingCode(' abc-234 ')).toBe('ABC234');

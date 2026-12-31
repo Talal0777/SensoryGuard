@@ -1,16 +1,12 @@
 import { BackHandler } from 'react-native';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import {
-  firestoreMock,
+  PARENT,
   protectionMock,
   renderApp,
   resetAppState,
-  timestampIn,
+  seedChild,
 } from '../test-utils/helpers';
-
-const PARENT = { email: 'ayesha@example.com', displayName: 'Ayesha Khan' };
-const FAMILY = `families/uid-${PARENT.email}/children`;
-const HOUR = 60 * 60 * 1000;
 
 type BackHandlerFn = () => boolean | null | undefined;
 
@@ -51,22 +47,6 @@ async function pressAndroidBack(): Promise<boolean> {
   return handled;
 }
 
-function seedChild(id: string, extra: Record<string, unknown> = {}) {
-  firestoreMock.seed(`${FAMILY}/${id}`, {
-    name: 'Ali',
-    status: 'connected',
-    deviceId: 'device-uid',
-    deviceModel: 'Phone',
-    createdAt: timestampIn(-HOUR),
-    pairedAt: timestampIn(-HOUR),
-    lastSeenAt: timestampIn(-60 * 1000),
-    protectionOn: true,
-    uninstallProtectionOn: true,
-    usageAccessOn: true,
-    ...extra,
-  });
-}
-
 /** Taps `from`, expects `to`, goes back and expects `home` again. */
 async function visit(from: string, to: string, home: string) {
   await fireEvent.press(screen.getByTestId(from));
@@ -78,7 +58,7 @@ async function visit(from: string, to: string, home: string) {
 
 describe('parent routes', () => {
   test('every page opened from the tabs goes back to the same tab', async () => {
-    seedChild('c1', { protectionOn: false });
+    await seedChild({ id: 'c1', protectionOn: false });
     await renderApp({ role: 'parent', user: PARENT });
     await screen.findByTestId('child-switcher');
 
@@ -99,7 +79,7 @@ describe('parent routes', () => {
   });
 
   test('a child that is not linked opens its code from every place', async () => {
-    seedChild('c1', { status: 'waiting', deviceId: null });
+    await seedChild({ id: 'c1', linked: false });
     await renderApp({ role: 'parent', user: PARENT });
     await screen.findByTestId('child-switcher');
     await visit('show-code-button', 'add-child-code', 'parent-home');
@@ -113,7 +93,7 @@ describe('parent routes', () => {
   });
 
   test("Android's back returns to Home first, then leaves the app", async () => {
-    seedChild('c1');
+    await seedChild({ id: 'c1' });
     await renderApp({ role: 'parent', user: PARENT });
     await screen.findByTestId('child-switcher');
     await fireEvent.press(screen.getByTestId('tab-reports'));
@@ -129,7 +109,7 @@ describe('parent routes', () => {
   });
 
   test('a fast double tap opens a page only once', async () => {
-    seedChild('c1');
+    await seedChild({ id: 'c1' });
     await renderApp({ role: 'parent', user: PARENT });
     const tile = await screen.findByTestId('tile-protection');
     await fireEvent.press(tile);
@@ -140,8 +120,8 @@ describe('parent routes', () => {
   });
 
   test('the child list closes after switching to a child without a phone', async () => {
-    seedChild('c1');
-    seedChild('c2', { name: 'Sara', status: 'waiting', deviceId: null });
+    await seedChild({ id: 'c1' });
+    await seedChild({ id: 'c2', name: 'Sara', linked: false });
     await renderApp({ role: 'parent', user: PARENT });
     await fireEvent.press(await screen.findByTestId('child-switcher'));
     await fireEvent.press(
@@ -157,14 +137,7 @@ describe('parent routes', () => {
 
 describe('child routes', () => {
   test('consent for every step goes back without agreeing', async () => {
-    seedChild('c1');
-    firestoreMock.seed('devices/device-uid', {
-      familyId: `uid-${PARENT.email}`,
-      childId: 'c1',
-      childName: 'Ali',
-      pairingCode: 'ABC234',
-      model: 'Phone',
-    });
+    protectionMock.setLink({ childId: 'c1', childName: 'Ali' });
     protectionMock.set({ accessibilityEnabled: true });
     await renderApp({ role: 'child' });
     await screen.findByTestId('child-linked');
