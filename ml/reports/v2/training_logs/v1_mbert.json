@@ -1,0 +1,1 @@
+{"f1": 0.9130158730158731, "precision": 0.9194373401534527, "recall": 0.9066834804539723, "macro_f1": 0.91256951444251, "history": [{"epoch": 1, "train_loss": 0.4299, "val_macro_f1": 0.8417, "seconds": 71}, {"epoch": 2, "train_loss": 0.2199, "val_macro_f1": 0.9126, "seconds": 71}, {"epoch": 3, "train_loss": 0.145, "val_macro_f1": 0.883, "seconds": 71}]}

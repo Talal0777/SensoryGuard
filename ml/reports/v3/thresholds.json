@@ -1,0 +1,92 @@
+{
+  "tfidf_baseline": {
+    "thresholds": [
+      0.45,
+      0.375,
+      0.375,
+      0.8
+    ],
+    "validation_macro_f1": 0.8453946965275178,
+    "validation_macro_f1_argmax": 0.8303601250874748,
+    "per_script": {
+      "Roman Urdu": {
+        "rows": 3137,
+        "macro_f1_argmax": 0.769702433204714,
+        "macro_f1_thresholded": 0.7956641325039652
+      },
+      "Urdu": {
+        "rows": 1958,
+        "macro_f1_argmax": 0.8509117451050514,
+        "macro_f1_thresholded": 0.8458997382492722
+      }
+    },
+    "external": {
+      "rows": 72770,
+      "base_rate": 0.17997801291741103,
+      "pr_auc": 0.5122448106929982,
+      "precision": 0.532179316466933,
+      "recall": 0.5492860960525311,
+      "f1": 0.5405974074769867
+    }
+  },
+  "mbert": {
+    "thresholds": [
+      0.2,
+      0.15,
+      0.475,
+      0.475
+    ],
+    "validation_macro_f1": 0.8602626921414385,
+    "validation_macro_f1_argmax": 0.85126538634511,
+    "per_script": {
+      "Roman Urdu": {
+        "rows": 3137,
+        "macro_f1_argmax": 0.8045641114481734,
+        "macro_f1_thresholded": 0.8155498973961277
+      },
+      "Urdu": {
+        "rows": 1958,
+        "macro_f1_argmax": 0.8623847563005956,
+        "macro_f1_thresholded": 0.8680994879212657
+      }
+    },
+    "external": {
+      "rows": 72770,
+      "base_rate": 0.17997801291741103,
+      "pr_auc": 0.4376738332519849,
+      "precision": 0.4720052083333333,
+      "recall": 0.4982056959609071,
+      "f1": 0.4847516808439508
+    }
+  },
+  "xlmr": {
+    "thresholds": [
+      0.475,
+      0.125,
+      0.525,
+      0.45
+    ],
+    "validation_macro_f1": 0.850757765444584,
+    "validation_macro_f1_argmax": 0.8411820455933674,
+    "per_script": {
+      "Roman Urdu": {
+        "rows": 3137,
+        "macro_f1_argmax": 0.7825168551451868,
+        "macro_f1_thresholded": 0.7993889308946978
+      },
+      "Urdu": {
+        "rows": 1958,
+        "macro_f1_argmax": 0.8461514913584832,
+        "macro_f1_thresholded": 0.8502874085779442
+      }
+    },
+    "external": {
+      "rows": 72770,
+      "base_rate": 0.17997801291741103,
+      "pr_auc": 0.57828102616611,
+      "precision": 0.4676929413581836,
+      "recall": 0.6935939528136215,
+      "f1": 0.5586715867158671
+    }
+  }
+}
