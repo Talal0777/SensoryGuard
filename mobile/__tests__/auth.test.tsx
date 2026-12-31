@@ -106,9 +106,11 @@ describe('log in', () => {
     ) as unknown as typeof fetch;
     await type('login-email', EMAIL);
     await type('login-password', PASSWORD);
-    const pressed = press('login-submit');
-    await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
-    await pressed;
+    await act(async () => {
+      const pressed = press('login-submit');
+      await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      await pressed;
+    });
     expect(await screen.findByText(/No internet connection/)).toBeOnTheScreen();
   });
 

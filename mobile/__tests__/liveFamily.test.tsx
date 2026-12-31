@@ -122,6 +122,16 @@ test('is quiet in the background and up to date on return', async () => {
   expect(await screen.findByTestId('home-seen')).toHaveTextContent('5');
 });
 
+test("today's count starts again at midnight", async () => {
+  jest.setSystemTime(new Date().setHours(23, 50, 0, 0));
+  await seedChild();
+  await seedDay({ seen: 3 });
+  await openHome();
+  expect(await screen.findByTestId('home-seen')).toHaveTextContent('3');
+  await wait(11 * 60 * 1000);
+  expect(screen.getByTestId('home-seen')).toHaveTextContent('0');
+});
+
 describe('what was saved on the phone', () => {
   /** Opens the app once, so it saves the family, and closes it. */
   async function openOnce() {
