@@ -7,5 +7,5 @@ Project website and parent web dashboard:
 - **Parent dashboard:** parents sign in with the same account as in the app
   and see their children's status, Shorts and screen time live.
 
-Planned stack: React + Vite with TypeScript, using the same Firebase project
-(`sensoryguard-ebc44`), hosted on Firebase Hosting.
+Planned stack: React + Vite with TypeScript, using the same Supabase
+project as the app.

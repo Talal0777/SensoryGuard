@@ -15,7 +15,7 @@ One Android app with two modes:
 | Folder | What it holds | Status |
 |---|---|---|
 | `mobile/` | React Native app (parent mode + child mode) | Pairing, protection, reports, screen time, parent controls, settings |
-| `backend/` | Firebase: Firestore security rules and their tests | In use |
+| `backend/` | PostgreSQL database on Supabase: tables, security rules, functions and their tests | In use |
 | `website/` | Project website and parent web dashboard | Planned |
 | `ml/` | Datasets, model training and evaluation | Data preparation and baselines; detection models in FYP 2 |
 | `docs/` | Proposal and diagrams | In use |
@@ -44,7 +44,7 @@ One Android app with two modes:
 ## Getting started
 
 - App: see [`mobile/README.md`](mobile/README.md)
-- Security rules: see [`backend/README.md`](backend/README.md)
+- Database: see [`backend/README.md`](backend/README.md)
 
 ## Workflow
 

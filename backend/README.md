@@ -4,10 +4,6 @@ The database is PostgreSQL, hosted on Supabase. The app talks to it directly;
 there is no server of our own. Rules inside the database decide who may read
 and change what.
 
-> The app is being moved from Firebase. Until that is finished, the old
-> Firestore files (`firestore.rules`, `firebase.json`, `.firebaserc` and
-> `tests/firestore.rules.test.js`) stay here for `main`.
-
 ## Files
 
 | File | What it is |
