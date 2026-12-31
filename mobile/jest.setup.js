@@ -8,131 +8,21 @@ jest.mock(
   () => require('react-native-safe-area-context/jest/mock').default,
 );
 
-/**
- * Fake Firebase Auth. Keeps one signed-in user in memory and notifies
- * listeners like the real SDK. Tests can control it through __mock.
- */
+/** Fake Firebase Auth: only the child phone's anonymous sign-in is left. */
 jest.mock('@react-native-firebase/auth', () => {
-  const mockState = {
-    user: null,
-    listeners: new Set(),
-    nextError: null,
-    password: 'correct-password',
-  };
-  const mockAuth = {
-    get currentUser() {
-      return mockState.user;
-    },
-  };
-  const notify = () => mockState.listeners.forEach(cb => cb(mockState.user));
-  const failIfQueued = () => {
-    if (mockState.nextError) {
-      const error = mockState.nextError;
-      mockState.nextError = null;
-      throw error;
-    }
-  };
-  const makeUser = (email, displayName = null, providerId = 'password') => ({
-    uid: `uid-${email}`,
-    email,
-    displayName,
-    isAnonymous: false,
-    providerData: [{ providerId }],
-  });
-
+  const mockAuth = { currentUser: null };
   return {
     getAuth: jest.fn(() => mockAuth),
-    onAuthStateChanged: jest.fn((_auth, callback) => {
-      mockState.listeners.add(callback);
-      callback(mockState.user);
-      return () => mockState.listeners.delete(callback);
-    }),
-    signInWithEmailAndPassword: jest.fn(async (_auth, email) => {
-      failIfQueued();
-      mockState.user = makeUser(email);
-      notify();
-      return { user: mockState.user };
-    }),
-    createUserWithEmailAndPassword: jest.fn(async (_auth, email) => {
-      failIfQueued();
-      mockState.user = makeUser(email);
-      notify();
-      return { user: mockState.user };
-    }),
-    updateProfile: jest.fn(async (user, profile) => {
-      user.displayName = profile.displayName ?? null;
-    }),
-    sendPasswordResetEmail: jest.fn(async () => {
-      failIfQueued();
-    }),
-    signInWithCredential: jest.fn(async () => {
-      failIfQueued();
-      mockState.user = makeUser(
-        'google.user@gmail.com',
-        'Google User',
-        'google.com',
-      );
-      notify();
-      return { user: mockState.user };
-    }),
     signInAnonymously: jest.fn(async () => {
-      failIfQueued();
-      mockState.user = {
-        uid: 'device-uid',
-        email: null,
-        displayName: null,
-        isAnonymous: true,
-      };
-      notify();
-      return { user: mockState.user };
+      mockAuth.currentUser = { uid: 'device-uid', isAnonymous: true };
+      return { user: mockAuth.currentUser };
     }),
     signOut: jest.fn(async () => {
-      mockState.user = null;
-      notify();
+      mockAuth.currentUser = null;
     }),
-    reauthenticateWithCredential: jest.fn(async (_user, credential) => {
-      failIfQueued();
-      if (
-        credential.providerId === 'password' &&
-        credential.password !== mockState.password
-      ) {
-        throw Object.assign(new Error('auth/invalid-credential'), {
-          code: 'auth/invalid-credential',
-        });
-      }
-      return { user: mockState.user };
-    }),
-    deleteUser: jest.fn(async () => {
-      failIfQueued();
-      mockState.user = null;
-      notify();
-    }),
-    GoogleAuthProvider: {
-      credential: jest.fn(idToken => ({ providerId: 'google.com', idToken })),
-    },
-    EmailAuthProvider: {
-      credential: jest.fn((email, password) => ({
-        providerId: 'password',
-        email,
-        password,
-      })),
-    },
     __mock: {
       reset() {
-        mockState.user = null;
-        mockState.listeners.clear();
-        mockState.nextError = null;
-      },
-      setUser(email, displayName, providerId) {
-        mockState.user = email
-          ? makeUser(email, displayName, providerId)
-          : null;
-        notify();
-      },
-      /** The password that reauthentication accepts. */
-      password: () => mockState.password,
-      failNextCall(code) {
-        mockState.nextError = Object.assign(new Error(code), { code });
+        mockAuth.currentUser = null;
       },
     },
   };

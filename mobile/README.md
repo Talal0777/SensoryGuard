@@ -61,18 +61,21 @@ install, then turn it back on.
 ```
 src/
 ├── App.tsx                 root: providers + navigation
+├── backend/                the connection to Supabase, request time limit
 ├── config/                 Google web client ID, app version
 ├── navigation/             RootNavigator (decides which screens exist), ParentTabs,
 │                           TabBar, route types
 ├── theme/                  colors, spacing, typography, shadows (white + navy blue)
 ├── auth/
-│   ├── AuthProvider.tsx    who is logged in (Firebase listener)
-│   ├── authService.ts      all Firebase / Google sign-in calls
+│   ├── AuthProvider.tsx    who is logged in (saved sign-in + Supabase listener)
+│   ├── authService.ts      all Supabase / Google sign-in calls
 │   ├── accountService.ts   confirm identity and delete the account
+│   ├── session.ts          reads the saved sign-in from the phone
 │   ├── authErrors.ts       turns error codes into friendly messages
-│   ├── validation.ts       email, password, name checks
+│   ├── validation.ts       email, password, name and code checks
 │   ├── components/         AuthLayout, GoogleButton
-│   └── screens/            LoginScreen, SignUpScreen, ForgotPasswordScreen
+│   └── screens/            LoginScreen, SignUpScreen, ForgotPasswordScreen,
+│                           EnterCodeScreen (6-digit code from the email)
 ├── onboarding/
 │   ├── screens/            SplashScreen, RoleSelectScreen
 │   ├── components/         RoleCard
@@ -101,7 +104,7 @@ src/
     ├── storage/            roleStorage
     └── types/              UserRole
 __tests__/                  Jest tests
-test-utils/                 test helpers (renderApp, fake Firebase controls)
+test-utils/                 test helpers (renderApp, fake Supabase and Firebase)
 android/                    native Android project
 └── app/src/main/java/com/sensoryguard/protection/
     ├── ShortsAccessibilityService.kt  notices Shorts, covers them, enforces limits
@@ -121,7 +124,7 @@ android/                    native Android project
 | Loading (at least 1.5 s) | Splash |
 | No role chosen | Role select |
 | Child | Child home (link to parent, or setup and today) → Scan code |
-| Parent, logged out | Login → Sign up / Forgot password |
+| Parent, logged out | Login → Sign up / Forgot password → Enter code |
 | Parent, logged in | Tabs: Home, Reports, Alerts, Settings → Add child, Limits, Child details |
 
 Logging in, logging out or changing the role switches screens automatically.
@@ -132,12 +135,28 @@ Use the colours, text styles and spacing in `src/theme` instead of raw values.
 The font is Figtree (SIL Open Font License), in `android/app/src/main/assets/fonts`.
 Each weight is its own font family, so use `fonts.bold` and not `fontWeight`.
 
-## Firebase setup
+## Supabase setup
+
+Parent accounts are in Supabase. `src/backend/supabase.ts` holds the project URL
+and the publishable key. Both are public; the secret key must never be in the app.
+Dashboard settings the app depends on (Authentication):
+
+- Email: on, confirm email on, minimum password length 8, email OTP length **6**.
+- Google: on, with the web client ID from `src/config/google.ts`.
+- Anonymous sign-ins: on (used by child phones).
+- Custom SMTP, and `{{ .Token }}` in the "Confirm sign up" and "Reset password"
+  email templates, because the app asks for the code and not a link.
+
+## Firebase setup (being replaced)
+
+Children, pairing, limits and reports still use Firebase until they are moved.
+Until then a parent logged in through Supabase cannot load children.
+
 
 - Project: `sensoryguard-ebc44`, Android package `com.sensoryguard`
 - `android/app/google-services.json` is **not** in Git. Each developer downloads it from
   Firebase console → Project settings → Your apps, or gets it from a teammate.
-- Sign-in methods enabled: Email/Password, Google, and Anonymous (used by child phones).
+- Sign-in method still used: Anonymous (child phones).
 - Firestore security rules live in `../backend/firestore.rules`. Publish them
   whenever they change (see `../backend/README.md`).
 - Google sign-in only works for builds signed with a key whose SHA-1 is added in Firebase.

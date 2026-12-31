@@ -3,7 +3,6 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import { PAIRING_CODE_TTL_MS } from '../src/pairing/pairingCode';
 import { HEARTBEAT_INTERVAL_MS } from '../src/pairing/presence';
 import {
-  authMock,
   firestoreMock,
   nativeProtection,
   renderApp,
@@ -532,7 +531,6 @@ describe("child's phone: heartbeat", () => {
   });
 
   test('clears the link in the protection service when unlinked', async () => {
-    authMock.setUser(null);
     await seedLinkedChild(60 * 1000);
     await renderApp({ role: 'child' });
     await screen.findByTestId('child-linked');
@@ -550,7 +548,6 @@ describe("child's phone: heartbeat", () => {
   });
 
   test('goes back to the link screen when the parent unlinks it', async () => {
-    authMock.setUser(null);
     await seedLinkedChild(60 * 1000);
     await renderApp({ role: 'child' });
     expect(await screen.findByTestId('child-linked')).toBeOnTheScreen();

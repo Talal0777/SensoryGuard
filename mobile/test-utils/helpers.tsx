@@ -5,21 +5,14 @@ import App from '../src/App';
 import { SPLASH_DURATION_MS } from '../src/onboarding/screens/SplashScreen';
 import { saveRole } from '../src/shared/storage/roleStorage';
 import type { UserRole } from '../src/shared/types/role';
+import { supabaseMock } from './fakeSupabase';
 
-type AuthMock = {
-  reset: () => void;
-  setUser: (
-    email: string | null,
-    displayName?: string | null,
-    providerId?: 'password' | 'google.com',
-  ) => void;
-  failNextCall: (code: string) => void;
-  /** The password the fake accepts when confirming identity. */
-  password: () => string;
-};
+export { supabaseMock };
 
-/** Controls for the fake Firebase Auth defined in jest.setup.js. */
-export const authMock: AuthMock = jest.requireMock(
+type DeviceAuthMock = { reset: () => void };
+
+/** The fake Firebase sign-in of a child's phone (jest.setup.js). */
+const deviceAuthMock: DeviceAuthMock = jest.requireMock(
   '@react-native-firebase/auth',
 ).__mock;
 
@@ -63,7 +56,8 @@ export function scanQr(...values: string[]) {
 }
 
 export async function resetAppState() {
-  authMock.reset();
+  deviceAuthMock.reset();
+  supabaseMock.reset();
   firestoreMock.reset();
   protectionMock.reset();
   await AsyncStorage.clear();
@@ -81,7 +75,7 @@ export async function renderApp(
     await saveRole(options.role);
   }
   if (options.user) {
-    authMock.setUser(options.user.email, options.user.displayName ?? null);
+    await supabaseMock.signIn(options.user.email, options.user.displayName);
   }
   const result = await render(<App />);
   await act(async () => {
