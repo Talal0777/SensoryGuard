@@ -22,11 +22,15 @@ function freePort() {
   });
 }
 
+/** Supabase's scheduler is not part of plain PostgreSQL: the stub fakes it. */
+const SCHEDULER =
+  'create extension if not exists pg_cron with schema pg_catalog;';
+
 async function runFile(connection, file) {
   const client = new Client(connection);
   await client.connect();
   try {
-    await client.query(fs.readFileSync(file, 'utf8'));
+    await client.query(fs.readFileSync(file, 'utf8').replace(SCHEDULER, ''));
   } catch (error) {
     error.message = `${path.basename(file)}: ${error.message}`;
     throw error;

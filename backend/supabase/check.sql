@@ -1,5 +1,5 @@
 -- Checks that the database was set up correctly. It only reads.
--- Run it in the Supabase SQL Editor after the four files in "migrations".
+-- Run it in the Supabase SQL Editor after the five files in "migrations".
 -- Every row must say OK.
 
 with expected_policies (place, amount) as (
@@ -55,6 +55,11 @@ checks (step, what, passed) as (
       and policyname = 'Parents listen to their own family')
     and coalesce((select relrowsecurity from pg_class
                   where oid = to_regclass('realtime.messages')), false)
+
+  union all
+  select 8, 'Unused phone sign-ins are removed every day', exists (
+    select 1 from cron.job
+    where jobname = 'sensoryguard-remove-idle-phones' and active)
 )
 select step, what, case when passed then 'OK' else 'PROBLEM' end as result
 from checks

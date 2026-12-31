@@ -123,7 +123,7 @@ describe('what is open', () => {
   test('check.sql finds no problem', async () => {
     const file = path.join(__dirname, '..', '..', 'supabase', 'check.sql');
     const rows = await db.admin(fs.readFileSync(file, 'utf8'));
-    expect(rows).toHaveLength(13);
+    expect(rows).toHaveLength(14);
     expect(rows.filter(row => row.result !== 'OK')).toEqual([]);
   });
 
@@ -134,6 +134,58 @@ describe('what is open', () => {
       where n.nspname in ('public', 'private')
         and not coalesce(p.proconfig, '{}') @> array['search_path=""']`);
     expect(rows).toEqual([]);
+  });
+});
+
+// ----------------------------------------------------------------- cleanup
+
+describe('the nightly cleanup', () => {
+  const exists = async ({ id }) =>
+    (await db.admin('select 1 from auth.users where id = $1', [id])).length > 0;
+  const madeDaysAgo = ({ id }, days) =>
+    db.admin(
+      'update auth.users set created_at = now() - make_interval(days => $2) where id = $1',
+      [id, days],
+    );
+  const usedDaysAgo = ({ id }, days) =>
+    db.admin(
+      `insert into auth.sessions (user_id, created_at, updated_at, refreshed_at)
+       values ($1, now() - interval '90 days', now() - interval '90 days',
+               (now() - make_interval(days => $2)) at time zone 'utc')`,
+      [id, days],
+    );
+
+  test('removes only unlinked phones that were not used for 30 days', async () => {
+    const { phone: linked, parent } = await db.newLinkedFamily();
+    const idle = await db.newPhone();
+    const withoutSession = await db.newPhone();
+    const stillUsed = await db.newPhone();
+    const recent = await db.newPhone();
+    for (const old of [linked, parent, idle, withoutSession, stillUsed]) {
+      await madeDaysAgo(old, 60);
+    }
+    await madeDaysAgo(recent, 29);
+    await usedDaysAgo(linked, 60);
+    await usedDaysAgo(parent, 60);
+    await usedDaysAgo(idle, 31);
+    await usedDaysAgo(stillUsed, 1);
+
+    const [job] = await db.admin('select * from cron.job');
+    expect(job.schedule).toBe('0 22 * * *');
+    expect(await db.admin(job.command)).toEqual([{ remove_idle_phones: 2 }]);
+
+    expect(await exists(idle)).toBe(false);
+    expect(await exists(withoutSession)).toBe(false);
+    for (const kept of [linked, parent, stillUsed, recent]) {
+      expect(await exists(kept)).toBe(true);
+    }
+  });
+
+  test('nobody can start it from an app', async () => {
+    const phone = await db.newPhone();
+    await expect(
+      phone.query('select private.remove_idle_phones()'),
+    ).rejects.toMatchObject(DENIED);
   });
 });
 

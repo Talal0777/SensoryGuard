@@ -12,6 +12,7 @@ and change what.
 | `supabase/migrations/…02_security.sql` | Who may read and change which rows |
 | `supabase/migrations/…03_functions.sql` | Pairing, the phone's report, deleting an account |
 | `supabase/migrations/…04_live_updates.sql` | Tells the open parent app what changed |
+| `supabase/migrations/…05_cleanup.sql` | Removes unused phone sign-ins every night |
 | `supabase/check.sql` | Checks that a project is set up correctly (only reads) |
 | `tests/database/` | Tests that run the SQL on a real PostgreSQL server |
 
@@ -44,7 +45,7 @@ guesses.
 
 ## Setting up a project
 
-In the Supabase SQL Editor, run the four files in `supabase/migrations` in
+In the Supabase SQL Editor, run the five files in `supabase/migrations` in
 order, once each. Then run `supabase/check.sql`: every row must say OK.
 
 A file that fails changes nothing, so it can be corrected and run again. Never

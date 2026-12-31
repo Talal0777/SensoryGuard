@@ -35,6 +35,17 @@ alter table auth.users enable row level security;
 grant usage on schema auth to postgres, anon, authenticated, service_role;
 grant all on auth.users to postgres;
 
+create table auth.sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz,
+  updated_at timestamptz,
+  refreshed_at timestamp
+);
+alter table auth.sessions owner to supabase_auth_admin;
+alter table auth.sessions enable row level security;
+grant all on auth.sessions to postgres;
+
 create function auth.jwt() returns jsonb language sql stable as $$
   select coalesce(
     nullif(current_setting('request.jwt.claim', true), ''),
@@ -97,3 +108,15 @@ $$;
 -- it. Plain PostgreSQL has no such right, so the tests lend it ownership.
 grant supabase_realtime_admin to postgres;
 grant create on schema realtime to supabase_realtime_admin;
+
+-- ---------------------------------------------------------------- pg_cron
+-- Only remembers what was scheduled; the tests run the job themselves.
+create schema cron authorization postgres;
+create table cron.job (jobname text primary key, schedule text, command text,
+                       active boolean not null default true);
+alter table cron.job owner to postgres;
+create function cron.schedule(job_name text, schedule text, command text)
+returns bigint language sql as $$
+  insert into cron.job (jobname, schedule, command) values ($1, $2, $3);
+  select 1::bigint;
+$$;
