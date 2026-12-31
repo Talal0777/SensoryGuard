@@ -1,72 +1,60 @@
 # Backend
 
-Firebase project: `sensoryguard-ebc44`. Everything runs on the free Spark plan,
-with no Cloud Functions: the app talks to Firestore directly, and these
-security rules decide who may read and write each document.
+The database is PostgreSQL, hosted on Supabase. The app talks to it directly;
+there is no server of our own. Rules inside the database decide who may read
+and change what.
+
+> The app is being moved from Firebase. Until that is finished, the old
+> Firestore files (`firestore.rules`, `firebase.json`, `.firebaserc` and
+> `tests/firestore.rules.test.js`) stay here for `main`.
 
 ## Files
 
 | File | What it is |
 |---|---|
-| `firestore.rules` | Security rules: who may read and write each collection |
-| `tests/firestore.rules.test.js` | Tests for the rules, run on a local emulator |
-| `firebase.json` | Emulator settings (Firestore on port 8085) |
+| `supabase/migrations/…01_tables.sql` | The tables |
+| `supabase/migrations/…02_security.sql` | Who may read and change which rows |
+| `supabase/migrations/…03_functions.sql` | Pairing, the phone's report, deleting an account |
+| `supabase/migrations/…04_live_updates.sql` | Tells the open parent app what changed |
+| `supabase/check.sql` | Checks that a project is set up correctly (only reads) |
+| `tests/database/` | Tests that run the SQL on a real PostgreSQL server |
 
-## Data model
+## Tables
 
 ```
-families/{parentUid}                        { ownerId, updatedAt }
-  children/{childId}                        { name, status: waiting|connected,
-                                              deviceId, deviceModel, createdAt, pairedAt,
-                                              lastSeenAt, protectionOn, protectionChangedAt,
-                                              uninstallProtectionOn, usageAccessOn,
-                                              demoMode, dailyLimit, screenTimeLimit }
-    days/{yyyy-mm-dd}                       { seen, hidden, screenTimeMs,
-                                              topApps: [{ name, packageName, ms }],
-                                              updatedAt }
-pairingCodes/{code}                         { familyId, childId, childName, used,
-                                              usedBy, usedAt, createdAt, expiresAt }
-devices/{deviceUid}                         { familyId, childId, childName,
-                                              pairingCode, model, pairedAt }
+auth.users (Supabase sign-in)
+ ├─ profiles            one per parent
+ │   └─ children        name, demo mode, daily limits
+ │       ├─ devices         the linked phone (at most one)
+ │       ├─ pairing_codes   the current code (at most one)
+ │       └─ daily_reports   Shorts counts and screen time per day
+ │           └─ daily_app_usage   most-used apps that day
+ └─ devices             a phone signs in anonymously; its id is the device id
 ```
 
-- A parent signs in with email or Google. Their uid is the family id.
-- A child's phone signs in **anonymously**. Its uid is the device id.
-- Pairing codes are 6 characters, single use, and expire after 10 minutes.
-- When a child's phone redeems a code, three documents change in one batch:
-  the code is marked used, `devices/{uid}` is created, and the child is marked
-  connected. The rules check that all three match each other.
+Deleting a row deletes everything below it.
 
-## Who may write what
+## Who may do what
 
-| Writer | May change |
+| Who | May |
 |---|---|
-| Parent | Their family; each child's name and controls (`demoMode`, `dailyLimit` 0–1000, `screenTimeLimit` 0–1440 minutes); unlinking or removing a child |
-| Linked child phone | Its heartbeat (`lastSeenAt` must be the server time, status flags must be true or false); its daily reports (Shorts counts only go up, screen time at most 24 hours, at most 10 top apps) |
-| Unlinked or other phone | Nothing |
+| Parent | Read their own family; rename a child, change its controls, unlink its phone, remove it; `create_child`, `issue_pairing_code`, `delete_my_account` |
+| Child's phone | No table at all; only `redeem_pairing_code` and `sync_device` |
+| Signed out | Nothing |
 
-The linked phone may also read its own child profile, to follow the
-parent's controls.
+Pairing codes have 6 characters, work once, expire after 10 minutes and are
+replaced by the next one. A phone is blocked for 15 minutes after 10 wrong
+guesses.
 
-## Publishing the rules
+## Setting up a project
 
-**Option 1, Firebase console (simplest):** go to Firestore Database → Rules,
-replace everything with the contents of `firestore.rules`, then click **Publish**.
+In the Supabase SQL Editor, run the four files in `supabase/migrations` in
+order, once each. Then run `supabase/check.sql`: every row must say OK.
 
-**Option 2, command line:**
+A file that fails changes nothing, so it can be corrected and run again. Never
+edit a file that has already been run: add a new one.
 
-```bash
-cd backend
-npm install
-npx firebase login
-npm run deploy:rules
-```
-
-Publish again every time `firestore.rules` changes.
-
-## Testing the rules
-
-Needs Java 11 or newer (`java -version`).
+## Testing
 
 ```bash
 cd backend
@@ -74,5 +62,5 @@ npm ci
 npm test
 ```
 
-The first run downloads the Firestore emulator (about 60 MB). The tests use a
-`demo-` project, so they never touch the real database.
+This starts its own PostgreSQL server for a few seconds. It never touches the
+Supabase project.
