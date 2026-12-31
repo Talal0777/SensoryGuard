@@ -28,6 +28,8 @@ export type RootStackParamList = {
   Login: undefined;
   SignUp: undefined;
   ForgotPassword: { email?: string } | undefined;
+  /** The code from an email: finishes a sign-up or sets a new password. */
+  EnterCode: { email: string; purpose: 'signup' | 'reset' };
   /** Home, Reports, Alerts and Settings, with the tab bar. */
   ParentTabs: NavigatorScreenParams<ParentTabParamList> | undefined;
   /** Without params: add a new child. With params: new code for that child. */

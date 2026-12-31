@@ -11,7 +11,6 @@ import { spacing, typography } from '../../theme';
 import { AuthLayout } from '../components/AuthLayout';
 import { GoogleButton } from '../components/GoogleButton';
 import { OrDivider } from '../../shared/components';
-import { useAuth } from '../AuthProvider';
 import { getAuthErrorMessage } from '../authErrors';
 import { signUpWithEmail } from '../authService';
 import { useGoogleLogin } from '../useGoogleLogin';
@@ -31,7 +30,6 @@ type FieldErrors = {
 };
 
 export function SignUpScreen({ navigation }: RootScreenProps<'SignUp'>) {
-  const { refreshProfile } = useAuth();
   const google = useGoogleLogin();
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
@@ -66,9 +64,15 @@ export function SignUpScreen({ navigation }: RootScreenProps<'SignUp'>) {
 
     setSubmitting(true);
     try {
-      await signUpWithEmail(name, email, password);
-      // The account exists before the name is saved, so re-read it.
-      refreshProfile();
+      const result = await signUpWithEmail(name, email, password);
+      if (result === 'code-sent') {
+        setSubmitting(false);
+        navigation.navigate('EnterCode', {
+          email: email.trim(),
+          purpose: 'signup',
+        });
+      }
+      // Signed in: the auth listener switches to the parent home screen.
     } catch (e) {
       setFormError(getAuthErrorMessage(e));
       setSubmitting(false);

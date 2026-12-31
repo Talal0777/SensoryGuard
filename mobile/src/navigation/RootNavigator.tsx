@@ -12,6 +12,7 @@ import { RoleSelectScreen } from '../onboarding/screens/RoleSelectScreen';
 import { LoginScreen } from '../auth/screens/LoginScreen';
 import { SignUpScreen } from '../auth/screens/SignUpScreen';
 import { ForgotPasswordScreen } from '../auth/screens/ForgotPasswordScreen';
+import { EnterCodeScreen } from '../auth/screens/EnterCodeScreen';
 import { AddChildScreen } from '../parent/screens/AddChildScreen';
 import { ChildDetailScreen } from '../parent/screens/ChildDetailScreen';
 import { InfoScreen } from '../parent/screens/InfoScreen';
@@ -40,7 +41,7 @@ function useMinimumDelay(ms: number): boolean {
  *   loading            → Splash
  *   no role chosen     → RoleSelect
  *   child              → ChildHome, ScanCode, Consent (phone signs in anonymously)
- *   parent, logged out → Login, SignUp, ForgotPassword
+ *   parent, logged out → Login, SignUp, ForgotPassword, EnterCode
  *   parent, logged in  → ParentTabs, AddChild, ChildDetail, Limits, Info
  * Changing the role or logging in/out switches the screens automatically.
  */
@@ -50,8 +51,6 @@ export function RootNavigator() {
   const splashDone = useMinimumDelay(SPLASH_DURATION_MS);
 
   const showSplash = !splashDone || roleLoading || initializing;
-  // An anonymous user is a child's phone identity, never a parent account.
-  const parentSignedIn = profile !== null && !profile.isAnonymous;
 
   return (
     <Stack.Navigator
@@ -79,7 +78,7 @@ export function RootNavigator() {
             options={{ animation: 'slide_from_right' }}
           />
         </Stack.Group>
-      ) : !parentSignedIn ? (
+      ) : profile === null ? (
         <Stack.Group screenOptions={{ animation: 'slide_from_right' }}>
           <Stack.Screen name="Login" component={LoginScreen} options={FADE} />
           <Stack.Screen name="SignUp" component={SignUpScreen} />
@@ -87,6 +86,7 @@ export function RootNavigator() {
             name="ForgotPassword"
             component={ForgotPasswordScreen}
           />
+          <Stack.Screen name="EnterCode" component={EnterCodeScreen} />
         </Stack.Group>
       ) : (
         <Stack.Group screenOptions={{ animation: 'slide_from_right' }}>

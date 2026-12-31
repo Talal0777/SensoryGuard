@@ -1,47 +1,28 @@
 import React, {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useMemo,
   useState,
 } from 'react';
-import {
-  getAuth,
-  onAuthStateChanged,
-  type User,
-} from '@react-native-firebase/auth';
+import { AppState } from 'react-native';
+import { supabase } from '../backend/supabase';
 import { configureGoogleSignIn } from './authService';
-
-/** The parts of the signed-in account the app uses. */
-export type AuthProfile = {
-  uid: string;
-  email: string | null;
-  displayName: string | null;
-  /** True for a child's phone, which signs in without an account. */
-  isAnonymous: boolean;
-};
+import { readSavedProfile, toProfile, type AuthProfile } from './session';
 
 type AuthContextValue = {
+  /** The signed-in parent, or null. A child's phone never has one. */
   profile: AuthProfile | null;
-  /** True until Firebase reports whether someone is signed in. */
+  /** True until the saved sign-in has been read from the phone. */
   initializing: boolean;
-  /** Re-reads the current user, e.g. after the display name changes. */
-  refreshProfile: () => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function toProfile(user: User | null): AuthProfile | null {
-  if (!user) {
-    return null;
-  }
-  return {
-    uid: user.uid,
-    email: user.email,
-    displayName: user.displayName,
-    isAnonymous: user.isAnonymous,
-  };
+/** Keeps the same object when nothing changed, so screens do not redraw. */
+function keepIfSame(next: AuthProfile | null) {
+  return (current: AuthProfile | null) =>
+    JSON.stringify(current) === JSON.stringify(next) ? current : next;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -49,21 +30,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [initializing, setInitializing] = useState(true);
 
   useEffect(() => {
+    let active = true;
+    let heardFromSupabase = false;
+
     configureGoogleSignIn();
-    const unsubscribe = onAuthStateChanged(getAuth(), user => {
-      setProfile(toProfile(user));
-      setInitializing(false);
+
+    const showSaved = () =>
+      readSavedProfile().then(saved => {
+        if (active && !heardFromSupabase) {
+          setProfile(keepIfSame(saved));
+          setInitializing(false);
+        }
+      });
+    showSaved();
+
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session) {
+        heardFromSupabase = true;
+        setProfile(keepIfSame(toProfile(session.user)));
+        setInitializing(false);
+      } else if (event === 'SIGNED_OUT') {
+        heardFromSupabase = true;
+        setProfile(null);
+        setInitializing(false);
+      }
+      // Any other event without a session only means that Supabase could not be
+      // reached to renew the sign-in: the saved one stays.
     });
-    return unsubscribe;
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+    };
   }, []);
 
-  const refreshProfile = useCallback(() => {
-    setProfile(toProfile(getAuth().currentUser));
+  // The sign-in is renewed only while the app is open.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        supabase.auth.startAutoRefresh();
+      } else {
+        supabase.auth.stopAutoRefresh();
+      }
+    });
+    return () => subscription.remove();
   }, []);
 
   const value = useMemo(
-    () => ({ profile, initializing, refreshProfile }),
-    [profile, initializing, refreshProfile],
+    () => ({ profile, initializing }),
+    [profile, initializing],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

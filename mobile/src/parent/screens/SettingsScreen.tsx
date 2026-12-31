@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
-import { currentSignInMethod } from '../../auth/accountService';
 import { useAuth } from '../../auth/AuthProvider';
 import { logOut } from '../../auth/authService';
 import { APP_VERSION } from '../../config/app';
@@ -26,7 +25,6 @@ export function SettingsScreen({
   const bottomSpace = useTabBarSpace();
   const [loggingOut, setLoggingOut] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const signInMethod = currentSignInMethod();
 
   const name = profile?.displayName?.trim() || 'Your account';
   const initial = (profile?.displayName?.trim() || profile?.email || '?')
@@ -103,7 +101,7 @@ export function SettingsScreen({
             icon="user"
             title="Account"
             subtitle={
-              signInMethod === 'google'
+              profile?.signInMethod === 'google'
                 ? 'Signed in with Google'
                 : 'Signed in with email'
             }
@@ -154,11 +152,13 @@ export function SettingsScreen({
         ) : null}
       </HeroScreen>
 
-      <DeleteAccountModal
-        visible={deleting}
-        method={signInMethod}
-        onClose={() => setDeleting(false)}
-      />
+      {profile ? (
+        <DeleteAccountModal
+          visible={deleting}
+          profile={profile}
+          onClose={() => setDeleting(false)}
+        />
+      ) : null}
     </>
   );
 }

@@ -10,7 +10,7 @@ import type { RootScreenProps } from '../../navigation/types';
 import { spacing } from '../../theme';
 import { AuthLayout } from '../components/AuthLayout';
 import { getAuthErrorMessage } from '../authErrors';
-import { sendPasswordReset } from '../authService';
+import { sendPasswordResetCode } from '../authService';
 import { validateEmail } from '../validation';
 
 export function ForgotPasswordScreen({
@@ -20,21 +20,27 @@ export function ForgotPasswordScreen({
   const [email, setEmail] = useState(route.params?.email ?? '');
   const [emailError, setEmailError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const handleSend = async () => {
+  const openCodeScreen = () =>
+    navigation.navigate('EnterCode', { email: email.trim(), purpose: 'reset' });
+
+  const checkEmail = () => {
     const error = validateEmail(email);
     setEmailError(error);
     setFormError(null);
-    if (error) {
+    return error === null;
+  };
+
+  const handleSend = async () => {
+    if (!checkEmail()) {
       return;
     }
 
     setSubmitting(true);
     try {
-      await sendPasswordReset(email);
-      setSent(true);
+      await sendPasswordResetCode(email);
+      openCodeScreen();
     } catch (e) {
       setFormError(getAuthErrorMessage(e));
     } finally {
@@ -46,25 +52,29 @@ export function ForgotPasswordScreen({
     <AuthLayout
       testID="forgot-screen"
       title="Reset your password"
-      subtitle="Enter your account email and we'll send you a link to set a new password."
+      subtitle="Enter your account email and we'll send you a code to set a new password."
       footer={
-        <TextLink
-          testID="back-to-login"
-          title="Back to log in"
-          onPress={() => navigation.goBack()}
-        />
+        <>
+          <TextLink
+            testID="have-code"
+            title="I already have a code"
+            onPress={() => {
+              if (checkEmail()) {
+                openCodeScreen();
+              }
+            }}
+            disabled={submitting}
+          />
+          <TextLink
+            testID="back-to-login"
+            title="Back to log in"
+            onPress={() => navigation.goBack()}
+            style={styles.back}
+          />
+        </>
       }
     >
       <FormMessage message={formError} testID="forgot-error" />
-      <FormMessage
-        tone="success"
-        testID="forgot-success"
-        message={
-          sent
-            ? `If an account exists for ${email.trim()}, a reset link is on its way. Check your inbox and spam folder.`
-            : null
-        }
-      />
 
       <TextField
         testID="forgot-email"
@@ -73,7 +83,6 @@ export function ForgotPasswordScreen({
         onChangeText={text => {
           setEmail(text);
           setEmailError(null);
-          setSent(false);
         }}
         error={emailError}
         placeholder="you@example.com"
@@ -89,7 +98,7 @@ export function ForgotPasswordScreen({
 
       <PrimaryButton
         testID="forgot-submit"
-        title={sent ? 'Send again' : 'Send reset link'}
+        title="Send code"
         onPress={handleSend}
         loading={submitting}
         style={styles.submit}
@@ -99,6 +108,10 @@ export function ForgotPasswordScreen({
 }
 
 const styles = StyleSheet.create({
+  back: {
+    marginTop: spacing.md,
+    fontSize: 14,
+  },
   submit: {
     marginTop: spacing.sm,
   },

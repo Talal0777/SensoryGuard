@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import { confirmIdentity, deleteAccount } from '../../auth/accountService';
+import { deleteAccount } from '../../auth/accountService';
 import { getAuthErrorMessage } from '../../auth/authErrors';
+import type { AuthProfile } from '../../auth/session';
 import {
   FormMessage,
   PrimaryButton,
@@ -13,12 +14,13 @@ import { colors, radius, spacing, typography } from '../../theme';
 
 type DeleteProps = {
   visible: boolean;
-  method: 'password' | 'google';
+  profile: AuthProfile;
   onClose: () => void;
 };
 
 /** Asks the parent to confirm who they are, then deletes the account. */
-export function DeleteAccountModal({ visible, method, onClose }: DeleteProps) {
+export function DeleteAccountModal({ visible, profile, onClose }: DeleteProps) {
+  const method = profile.signInMethod;
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
@@ -40,13 +42,11 @@ export function DeleteAccountModal({ visible, method, onClose }: DeleteProps) {
     setWorking(true);
     setError(null);
     try {
-      const confirmed = await confirmIdentity(password);
-      if (!confirmed) {
+      const deleted = await deleteAccount(profile, password);
+      if (!deleted) {
         setWorking(false);
-        return;
       }
-      await deleteAccount();
-      // Signed out: the app returns to the login screen.
+      // Deleted: the app is signed out and returns to the login screen.
     } catch (deleteError) {
       setError(getAuthErrorMessage(deleteError));
       setWorking(false);

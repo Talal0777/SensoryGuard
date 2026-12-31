@@ -1,6 +1,5 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { currentSignInMethod } from '../../auth/accountService';
 import { useAuth } from '../../auth/AuthProvider';
 import { APP_VERSION } from '../../config/app';
 import type { InfoPage, RootScreenProps } from '../../navigation/types';
@@ -50,7 +49,7 @@ function Account() {
       <Row
         label="Signed in with"
         value={
-          currentSignInMethod() === 'google' ? 'Google' : 'Email and password'
+          profile?.signInMethod === 'google' ? 'Google' : 'Email and password'
         }
       />
     </View>
