@@ -1,16 +1,19 @@
 {
   "name": "sensoryguard-backend",
   "version": "1.0.0",
-  "description": "Firestore security rules and their tests for SensoryGuard",
+  "description": "SensoryGuard database and its tests",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project demo-sensoryguard \"jest --runInBand\"",
+    "test": "jest --config tests/database/jest.config.js",
+    "test:firestore": "firebase emulators:exec --only firestore --project demo-sensoryguard \"jest --runInBand tests/firestore.rules.test.js\"",
     "deploy:rules": "firebase deploy --only firestore:rules"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",
+    "embedded-postgres": "17.12.0-beta.19",
     "firebase": "^12.19.0",
     "firebase-tools": "^15.39.0",
-    "jest": "^29.7.0"
+    "jest": "^29.7.0",
+    "pg": "8.23.1"
   },
   "private": true,
   "jest": {
