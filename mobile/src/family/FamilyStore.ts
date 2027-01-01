@@ -2,14 +2,20 @@ import { listenToChannel } from '../backend/liveUpdates';
 import { dayKey, lastDays } from '../reports/dayKey';
 import {
   createChild,
-  fetchChildren,
+  fetchFamily,
   issueCode,
   removeChild,
+  removeSharedPhone,
   unlinkPhone,
   updateChild,
 } from './familyApi';
 import { readSavedFamily, saveFamily } from './familyCache';
-import type { ChildChanges, ChildRecord, IssuedCode } from './types';
+import type {
+  ChildChanges,
+  ChildRecord,
+  IssuedCode,
+  SharedPhone,
+} from './types';
 
 /** Regular refresh while the app is open: "last seen" and screen time. */
 export const REFRESH_MS = 60 * 1000;
@@ -22,6 +28,8 @@ const FAILURES_BEFORE_ERROR = 2;
 
 export type FamilyState = {
   children: ChildRecord[];
+  /** The parent's own phones that were used for Child mode. */
+  sharedPhones: SharedPhone[];
   /** True until there is something to show. */
   loading: boolean;
   error: string | null;
@@ -34,6 +42,7 @@ export type FamilyState = {
 
 const EMPTY_FAMILY: FamilyState = {
   children: [],
+  sharedPhones: [],
   loading: true,
   error: null,
   savedAtMs: null,
@@ -49,8 +58,8 @@ const applyChange = (children: ChildRecord[], { childId, changes }: Change) =>
 /**
  * Keeps one parent's family up to date for all screens.
  *
- * Shows the copy saved on the phone at once, then reads everything in one
- * request: when the app opens or comes back, when the database announces a
+ * Shows the copy saved on the phone at once, then reads everything
+ * again: when the app opens or comes back, when the database announces a
  * change, and every minute. A parent's own change shows immediately and is
  * taken back if it could not be saved.
  */
@@ -100,6 +109,7 @@ export class FamilyStore {
       this.saved = family.children;
       this.show({
         loading: false,
+        sharedPhones: family.sharedPhones,
         savedAtMs: this.failures > 0 ? null : family.savedAtMs,
       });
     }
@@ -183,7 +193,7 @@ export class FamilyStore {
     const { version, parentUid } = this;
     try {
       const [fromDay] = lastDays(dayKey(Date.now()), 7);
-      const children = await fetchChildren(fromDay);
+      const family = await fetchFamily(fromDay);
       if (!this.active || !parentUid) {
         return;
       }
@@ -194,9 +204,14 @@ export class FamilyStore {
         return;
       }
       this.hasAnswer = true;
-      this.saved = children;
-      saveFamily(parentUid, { savedAtMs: Date.now(), children });
-      this.show({ loading: false, error: null, savedAtMs: null });
+      this.saved = family.children;
+      saveFamily(parentUid, { savedAtMs: Date.now(), ...family });
+      this.show({
+        loading: false,
+        error: null,
+        savedAtMs: null,
+        sharedPhones: family.sharedPhones,
+      });
     } catch {
       if (!this.active) {
         return;
@@ -262,6 +277,16 @@ export class FamilyStore {
   readonly removeChild = async (childId: string): Promise<void> => {
     await removeChild(childId);
     this.saved = this.saved.filter(child => child.id !== childId);
+    this.changed();
+    this.refresh();
+  };
+
+  /** Takes one of the parent's own phones off the account. */
+  readonly removeSharedPhone = async (phoneId: string): Promise<void> => {
+    await removeSharedPhone(phoneId);
+    this.show({
+      sharedPhones: this.state.sharedPhones.filter(({ id }) => id !== phoneId),
+    });
     this.changed();
     this.refresh();
   };
