@@ -11,6 +11,8 @@ import {
 
 type Props = {
   label: string;
+  /** One short sentence under the label. */
+  text?: string;
   tone: PastelName;
   selected: boolean;
   onPress: () => void;
@@ -21,6 +23,7 @@ type Props = {
 /** Selectable card with an illustration and a label underneath. */
 export function RoleCard({
   label,
+  text,
   tone,
   selected,
   onPress,
@@ -33,6 +36,7 @@ export function RoleCard({
       onPress={onPress}
       accessibilityRole="radio"
       accessibilityLabel={label}
+      accessibilityHint={text}
       accessibilityState={{ checked: selected }}
       style={({ pressed }) => [
         styles.frame,
@@ -43,6 +47,7 @@ export function RoleCard({
       <PastelCard tone={tone} style={styles.card}>
         {illustration}
         <Text style={styles.label}>{label}</Text>
+        {text ? <Text style={styles.text}>{text}</Text> : null}
       </PastelCard>
       {selected ? (
         <View
@@ -71,6 +76,8 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
   card: {
+    // Both cards are as high as the one with more text.
+    flexGrow: 1,
     minHeight: 180,
     alignItems: 'center',
     justifyContent: 'center',
@@ -92,5 +99,12 @@ const styles = StyleSheet.create({
     fontSize: 17,
     textAlign: 'center',
     marginTop: spacing.md,
+  },
+  text: {
+    ...typography.caption,
+    fontSize: 14,
+    color: colors.textPrimary,
+    textAlign: 'center',
+    marginTop: 2,
   },
 });

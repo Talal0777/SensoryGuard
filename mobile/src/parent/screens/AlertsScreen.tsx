@@ -98,7 +98,7 @@ export function AlertsScreen({ navigation }: ParentTabScreenProps<'Alerts'>) {
                 </Text>
               ) : null}
             </View>
-            {child.status !== 'connected' ? (
+            {child.status !== 'connected' && !child.usesChildMode ? (
               <View style={styles.link}>
                 <LinkPhoneCard
                   childName={child.name}
@@ -128,7 +128,9 @@ export function AlertsScreen({ navigation }: ParentTabScreenProps<'Alerts'>) {
                   color={pastels[child.protectionOn ? 'green' : 'lavender'].ink}
                 />
                 <Text style={styles.okText}>
-                  {child.protectionOn
+                  {child.status !== 'connected'
+                    ? `${child.name} has no phone of their own. Child mode protects them on yours.`
+                    : child.protectionOn
                     ? `${child.name}'s phone is protected.`
                     : `Waiting for ${child.name}'s phone to report.`}
                 </Text>

@@ -27,6 +27,7 @@ const MESSAGES: Record<string, string> = {
     'For your security, log out, log back in and try again.',
   different_account:
     'That is a different account. Choose the account you are signed in with.',
+  child_mode_running: 'This phone is in Child mode. Stop Child mode first.',
 };
 
 /** Google Sign-In error code meaning the app's SHA-1 or client ID is wrong. */

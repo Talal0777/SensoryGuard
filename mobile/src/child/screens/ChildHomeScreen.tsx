@@ -32,6 +32,7 @@ import {
   PAIRING_CODE_LENGTH,
 } from '../../pairing/pairingCode';
 import { logOut } from '../../auth/authService';
+import { isChildModeRunning } from '../../childMode/sharedPhone';
 import type { RootScreenProps } from '../../navigation/types';
 import { colors, spacing, typography } from '../../theme';
 
@@ -48,7 +49,13 @@ export function ChildHomeScreen({
   const [linking, setLinking] = useState(false);
 
   const handleResetRole = useCallback(async () => {
-    await logOut().catch(() => undefined);
+    try {
+      await logOut();
+    } catch (error) {
+      if (isChildModeRunning(error)) {
+        return;
+      }
+    }
     await resetRole();
   }, [resetRole]);
 

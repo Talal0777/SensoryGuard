@@ -175,7 +175,10 @@ export function AddChildScreen({
               number={1}
               text={`On ${childName}'s phone, open SensoryGuard.`}
             />
-            <Step number={2} text={'Choose "I\'m a child".'} />
+            <Step
+              number={2}
+              text={'Choose "Supervise other devices", then "I\'m a child".'}
+            />
             <Step
               number={3}
               text="Scan this QR code, or type the code below."

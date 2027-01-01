@@ -6,6 +6,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { PhoneSplit } from '../../childMode/components/PhoneSplit';
 import { useTabBarSpace } from '../../navigation/TabBar';
 import type { ParentTabScreenProps } from '../../navigation/types';
 import type { AppUsage, ChildRecord } from '../../family/types';
@@ -44,7 +45,7 @@ export function ReportsScreen({ navigation }: Props) {
   const bottomSpace = useTabBarSpace();
   const [section, setSection] = useState<Section>('screen');
 
-  if (selected && selected.status === 'connected') {
+  if (selected && (selected.status === 'connected' || selected.usesChildMode)) {
     return (
       // The key starts fresh for each child, so numbers never mix.
       <Report
@@ -54,6 +55,9 @@ export function ReportsScreen({ navigation }: Props) {
         onSection={setSection}
         onChangeLimit={() =>
           navigation.navigate('Limits', { childId: selected.id })
+        }
+        onOpenHistory={() =>
+          navigation.navigate('ChildModeHistory', { childId: selected.id })
         }
       />
     );
@@ -115,10 +119,17 @@ type ReportProps = {
   section: Section;
   onSection: (section: Section) => void;
   onChangeLimit: () => void;
+  onOpenHistory: () => void;
 };
 
-function Report({ child, section, onSection, onChangeLimit }: ReportProps) {
-  const { nowMs, error } = useFamily();
+function Report({
+  child,
+  section,
+  onSection,
+  onChangeLimit,
+  onOpenHistory,
+}: ReportProps) {
+  const { nowMs, statusMs, error } = useFamily();
   const bottomSpace = useTabBarSpace();
   const history = weekHistory(child, nowMs);
   const today = history[history.length - 1];
@@ -220,6 +231,12 @@ function Report({ child, section, onSection, onChangeLimit }: ReportProps) {
       }
     >
       <FormMessage message={error} />
+      <PhoneSplit
+        child={child}
+        nowMs={nowMs}
+        statusMs={statusMs}
+        onOpenHistory={onOpenHistory}
+      />
       {section === 'screen' ? (
         <>
           {measured ? <TopApps apps={today.topApps} /> : null}

@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
+import type { RootScreenProps } from '../../navigation/types';
 import { HeroScreen, Logo, PrimaryButton } from '../../shared/components';
 import { useRole } from '../../shared/state/RoleProvider';
-import type { UserRole } from '../../shared/types/role';
 import { colors, spacing, typography } from '../../theme';
 import { RoleCard } from '../components/RoleCard';
-import { ParentsIllustration } from '../illustrations/ParentsIllustration';
-import { ChildIllustration } from '../illustrations/ChildIllustration';
+import { ChildModeIllustration } from '../illustrations/ChildModeIllustration';
+import { PhonesIllustration } from '../illustrations/PhonesIllustration';
 
 const CIRCLES = [
   { right: -70, top: -80, size: 230 },
@@ -14,19 +14,29 @@ const CIRCLES = [
   { left: 150, top: 56, size: 26 },
 ];
 
-export function RoleSelectScreen() {
+type Use = 'child-mode' | 'supervise';
+
+/** The first page: one phone that is shared, or two phones that are linked. */
+export function RoleSelectScreen({
+  navigation,
+}: RootScreenProps<'RoleSelect'>) {
   const { chooseRole } = useRole();
-  const [role, setRole] = useState<UserRole | null>(null);
+  const [use, setUse] = useState<Use | null>(null);
   const [saving, setSaving] = useState(false);
 
   const handleContinue = async () => {
-    if (!role || saving) {
+    if (!use || saving) {
+      return;
+    }
+    if (use === 'supervise') {
+      navigation.navigate('WhoAreYou');
       return;
     }
     setSaving(true);
     try {
-      // Saving the role switches to the next screen automatically.
-      await chooseRole(role);
+      // Only a parent starts Child mode, after logging in. Saving the role
+      // switches to the next screen automatically.
+      await chooseRole('parent', { childMode: true });
     } catch {
       setSaving(false);
       Alert.alert('Something went wrong', 'Please try again.');
@@ -48,24 +58,26 @@ export function RoleSelectScreen() {
         </View>
       }
     >
-      <Text style={styles.question}>Which one are you?</Text>
+      <Text style={styles.question}>How will you use this phone?</Text>
 
       <View style={styles.cards} accessibilityRole="radiogroup">
         <RoleCard
-          testID="role-parent"
-          label="I'm a parent"
-          tone="lavender"
-          selected={role === 'parent'}
-          onPress={() => setRole('parent')}
-          illustration={<ParentsIllustration />}
+          testID="use-child-mode"
+          label="Child mode"
+          text="Give this phone to your child"
+          tone="orange"
+          selected={use === 'child-mode'}
+          onPress={() => setUse('child-mode')}
+          illustration={<ChildModeIllustration />}
         />
         <RoleCard
-          testID="role-child"
-          label="I'm a child"
-          tone="orange"
-          selected={role === 'child'}
-          onPress={() => setRole('child')}
-          illustration={<ChildIllustration />}
+          testID="use-supervise"
+          label="Supervise other devices"
+          text="Link your phone with your child's phone"
+          tone="lavender"
+          selected={use === 'supervise'}
+          onPress={() => setUse('supervise')}
+          illustration={<PhonesIllustration />}
         />
       </View>
 
@@ -75,7 +87,7 @@ export function RoleSelectScreen() {
         testID="continue-button"
         title="Continue"
         onPress={handleContinue}
-        disabled={!role || saving}
+        disabled={!use || saving}
       />
     </HeroScreen>
   );

@@ -25,16 +25,37 @@ export function toProfile(user: User): AuthProfile {
   };
 }
 
+/** What is needed to check the parent's password again. */
+export type SavedAccount = { uid: string; email: string; hasPassword: boolean };
+
+async function readSavedUser(): Promise<User | null> {
+  try {
+    const saved = await AsyncStorage.getItem(SESSION_KEY);
+    const user = saved ? (JSON.parse(saved)?.user as User | undefined) : null;
+    return user?.id ? user : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The signed-in parent's account. One made with Google has no password. */
+export async function readSavedAccount(): Promise<SavedAccount | null> {
+  const user = await readSavedUser();
+  const providers: unknown = user?.app_metadata?.providers;
+  return user?.email
+    ? {
+        uid: user.id,
+        email: user.email,
+        hasPassword: Array.isArray(providers) && providers.includes('email'),
+      }
+    : null;
+}
+
 /**
  * Reads the saved sign-in straight from the phone. Needs no internet, so the
  * app can open at once, and a parent without a connection stays signed in.
  */
 export async function readSavedProfile(): Promise<AuthProfile | null> {
-  try {
-    const saved = await AsyncStorage.getItem(SESSION_KEY);
-    const user = saved ? (JSON.parse(saved)?.user as User | undefined) : null;
-    return user?.id ? toProfile(user) : null;
-  } catch {
-    return null;
-  }
+  const user = await readSavedUser();
+  return user && toProfile(user);
 }

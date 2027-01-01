@@ -1,6 +1,10 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../../auth/AuthProvider';
+import { GivePhoneCard } from '../../childMode/components/GivePhoneCard';
+import { InfoCard } from '../../childMode/components/InfoCard';
+import { PhoneSplit } from '../../childMode/components/PhoneSplit';
+import { useChildMode } from '../../childMode/useChildMode';
 import { useTabBarSpace } from '../../navigation/TabBar';
 import type { ParentTabScreenProps } from '../../navigation/types';
 import type { ChildRecord } from '../../family/types';
@@ -16,6 +20,7 @@ import {
   PersonAvatar,
   PrimaryButton,
   SmoothBar,
+  Stat,
   TEXT_CIRCLES,
   type IconName,
 } from '../../shared/components';
@@ -46,10 +51,12 @@ export function ParentHomeScreen({ navigation }: Props) {
         loading={loading}
         error={error}
         onAddChild={() => navigation.navigate('AddChild')}
+        onGivePhone={() => navigation.navigate('GivePhone')}
       />
     );
   }
-  return selected.status === 'connected' ? (
+  // A child without a phone who uses Child mode has the same numbers.
+  return selected.status === 'connected' || selected.usesChildMode ? (
     // The key starts fresh for each child, so numbers never mix.
     <LinkedChild key={selected.id} child={selected} navigation={navigation} />
   ) : (
@@ -57,15 +64,31 @@ export function ParentHomeScreen({ navigation }: Props) {
   );
 }
 
+/** Child mode had to end by itself, so the parent must know. */
+function DataLostNotice() {
+  const { status } = useChildMode();
+  return status?.dataLost ? (
+    <InfoCard
+      tone="orange"
+      icon="warning"
+      title="Child mode data was damaged"
+      text="What SensoryGuard had saved on this phone could not be read. If Child mode was on, it has ended, and some of its numbers may be missing."
+      testID="data-lost"
+    />
+  ) : null;
+}
+
 /** Home before any child is added (and while the children load). */
 function Welcome({
   loading,
   error,
   onAddChild,
+  onGivePhone,
 }: {
   loading: boolean;
   error: string | null;
   onAddChild: () => void;
+  onGivePhone: () => void;
 }) {
   const { profile } = useAuth();
   const bottomSpace = useTabBarSpace();
@@ -118,6 +141,9 @@ function Welcome({
             onPress={onAddChild}
             style={styles.emptyButton}
           />
+          <View style={styles.givePhone}>
+            <GivePhoneCard onPress={onGivePhone} />
+          </View>
         </View>
       )}
     </HeroScreen>
@@ -148,6 +174,10 @@ function WaitingChild({ child, navigation }: ChildProps) {
       }
     >
       <FormMessage message={error} testID="children-error" />
+      <DataLostNotice />
+      <GivePhoneCard
+        onPress={() => navigation.navigate('GivePhone', { childId: child.id })}
+      />
       <LinkPhoneCard
         childName={child.name}
         onShowCode={() =>
@@ -217,6 +247,7 @@ function LinkedChild({ child, navigation }: ChildProps) {
       </View>
 
       <FormMessage message={error} testID="children-error" />
+      <DataLostNotice />
 
       {alerts.length > 0 ? (
         <PastelCard
@@ -243,6 +274,18 @@ function LinkedChild({ child, navigation }: ChildProps) {
           <Icon name="right" size={20} color={colors.textPrimary} />
         </PastelCard>
       ) : null}
+
+      <GivePhoneCard
+        onPress={() => navigation.navigate('GivePhone', { childId: child.id })}
+      />
+      <PhoneSplit
+        child={child}
+        nowMs={nowMs}
+        statusMs={statusMs}
+        onOpenHistory={() =>
+          navigation.navigate('ChildModeHistory', { childId: child.id })
+        }
+      />
 
       <View style={styles.tiles}>
         <Tile
@@ -277,22 +320,35 @@ function LinkedChild({ child, navigation }: ChildProps) {
           onPress={openLimits}
           testID="tile-demo"
         />
-        <Tile
-          tone={child.protectionOn === false ? 'pink' : 'green'}
-          icon={child.protectionOn === false ? 'warning' : 'shield'}
-          title="Protection"
-          value={
-            child.protectionOn === null
-              ? 'Not reported yet'
-              : child.protectionOn
-              ? 'On'
-              : 'Off'
-          }
-          onPress={() =>
-            navigation.navigate('ChildDetail', { childId: child.id })
-          }
-          testID="tile-protection"
-        />
+        {child.status === 'connected' ? (
+          <Tile
+            tone={child.protectionOn === false ? 'pink' : 'green'}
+            icon={child.protectionOn === false ? 'warning' : 'shield'}
+            title="Protection"
+            value={
+              child.protectionOn === null
+                ? 'Not reported yet'
+                : child.protectionOn
+                ? 'On'
+                : 'Off'
+            }
+            onPress={() =>
+              navigation.navigate('ChildDetail', { childId: child.id })
+            }
+            testID="tile-protection"
+          />
+        ) : (
+          <Tile
+            tone="green"
+            icon="phone"
+            title={`${child.name}'s own phone`}
+            value="Not linked"
+            onPress={() =>
+              navigation.navigate('ChildDetail', { childId: child.id })
+            }
+            testID="tile-own-phone"
+          />
+        )}
       </View>
     </HeroScreen>
   );
@@ -346,33 +402,6 @@ function ScreenTimeToday({
               child.screenTimeLimit,
             )}`}
       </Text>
-    </View>
-  );
-}
-
-function Stat({
-  icon,
-  value,
-  label,
-  testID,
-}: {
-  icon: IconName;
-  value: string;
-  label: string;
-  testID: string;
-}) {
-  return (
-    <View style={styles.stat} accessible>
-      <Icon name={icon} />
-      <Text
-        style={styles.statValue}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        testID={testID}
-      >
-        {value}
-      </Text>
-      <Text style={styles.statLabel}>{label}</Text>
     </View>
   );
 }
@@ -456,6 +485,10 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     marginTop: spacing.lg,
   },
+  givePhone: {
+    alignSelf: 'stretch',
+    marginTop: 12,
+  },
   waitingTitle: {
     ...typography.title,
     color: colors.textOnPrimary,
@@ -524,22 +557,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     backgroundColor: colors.white,
     ...shadows.card,
-  },
-  stat: {
-    flex: 1,
-    alignItems: 'center',
-    paddingHorizontal: spacing.xs,
-  },
-  statValue: {
-    fontFamily: fonts.extraBold,
-    fontSize: 20,
-    lineHeight: 26,
-    color: colors.textPrimary,
-    marginTop: spacing.xs,
-  },
-  statLabel: {
-    ...typography.caption,
-    textAlign: 'center',
   },
   alert: {
     flexDirection: 'row',
