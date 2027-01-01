@@ -1,6 +1,8 @@
 package com.sensoryguard.protection
 
 import android.content.Context
+import android.util.Base64
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -34,6 +36,25 @@ internal object DeviceSession {
       context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
   fun exists(context: Context): Boolean = prefs(context).contains(KEY_REFRESH)
+
+  /** The id by which the database knows this phone, or "" if there is none. */
+  fun phoneId(context: Context): String {
+    val token = prefs(context).getString(KEY_ACCESS, null) ?: return ""
+    return try {
+      val claims = Base64.decode(token.split('.')[1], Base64.URL_SAFE)
+      JSONObject(String(claims, Charsets.UTF_8)).getString("sub")
+    } catch (ignored: RuntimeException) {
+      ""
+    } catch (ignored: JSONException) {
+      ""
+    }
+  }
+
+  /** Forgets this phone's sign-in, when a parent stops sharing their phone. */
+  @Synchronized
+  fun clear(context: Context) {
+    prefs(context).edit().clear().commit()
+  }
 
   /** Signs this phone in, if it is not yet. Returns null if there was no answer. */
   @Synchronized

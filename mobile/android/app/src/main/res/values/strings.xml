@@ -1,7 +1,22 @@
 <resources>
     <string name="app_name">SensoryGuard</string>
     <string name="accessibility_label">SensoryGuard protection</string>
-    <string name="accessibility_description">Lets SensoryGuard notice YouTube Shorts on this phone and cover them when needed, and see which app is open to follow the screen time limit your parent set. SensoryGuard does not read your messages or passwords.</string>
+    <string name="accessibility_description">Lets SensoryGuard notice YouTube Shorts on this phone and cover them when needed, and see which app is open to follow the screen time limit your parent set. In Child mode, it also covers apps that the parent did not allow. SensoryGuard does not read your messages or passwords.</string>
     <string name="uninstall_protection_label">SensoryGuard uninstall protection</string>
     <string name="uninstall_protection_description">Stops SensoryGuard from being removed without your parent knowing. SensoryGuard cannot lock, erase or change anything on this phone.</string>
+
+    <!-- Child mode on a parent's phone: quick settings, notification, question. -->
+    <string name="child_mode">Child mode</string>
+    <string name="tile_on">On</string>
+    <string name="tile_off">Off</string>
+    <string name="tile_linked">Child\'s own phone</string>
+    <string name="child_mode_channel_description">Shows that Child mode is on, and for which child.</string>
+    <string name="child_mode_on">Child mode is on</string>
+    <string name="child_mode_counts_for">Shorts and screen time count for %1$s.</string>
+    <string name="still_using_title">Is %1$s still using this phone?</string>
+    <string name="still_using_text">Child mode is still on. Shorts and screen time count for %1$s.</string>
+    <string name="still_using_note_title">You will see this after a break</string>
+    <string name="still_using_note_text">When the phone is unlocked after 15 minutes or more.</string>
+    <string name="still_using_parent">No, I\'m the parent</string>
+    <string name="still_using_child">Yes, keep Child mode on</string>
 </resources>

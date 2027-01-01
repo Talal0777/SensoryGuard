@@ -1,6 +1,7 @@
 package com.sensoryguard.protection
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
@@ -14,6 +15,13 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.sensoryguard.BuildConfig
+import com.sensoryguard.protection.childmode.ChildMode
+import com.sensoryguard.protection.childmode.ChildModeNotification
+import com.sensoryguard.protection.childmode.CoverPlan
+import com.sensoryguard.protection.childmode.Limits
+import com.sensoryguard.protection.childmode.PhoneMode
+import com.sensoryguard.protection.childmode.StillUsing
+import com.sensoryguard.protection.childmode.WindowWatcher
 
 /**
  * SensoryGuard's protection service.
@@ -23,6 +31,9 @@ import com.sensoryguard.BuildConfig
  *   (demo mode, or the daily Shorts limit is used up).
  * - Covers other apps once the daily screen time limit is used up. Calls,
  *   messages, Settings and SensoryGuard always stay usable.
+ * - On a parent's own phone it does this only in child mode (see [ChildMode]),
+ *   and then also covers every app that the parent did not allow. While child
+ *   mode is off, it asks Android for no events and watches nothing.
  * - Reports to the parent (see [CloudReporter]).
  *
  * The Shorts player is recognised by YouTube's view ids ("reel_…"). YouTube
@@ -39,10 +50,20 @@ class ShortsAccessibilityService : AccessibilityService() {
   private enum class Cover {
     SHORT,
     SCREEN_TIME,
+    LOCKED_APP,
   }
 
   private val handler = Handler(Looper.getMainLooper())
   private lateinit var overlay: OverlayController
+
+  private var mode = PhoneMode.IDLE
+  private var shorts: ShortsBook = LinkedPhoneShorts(this)
+  private val windowWatcher = WindowWatcher(this)
+  /** In child mode: the question after a long break. */
+  private val stillUsing by lazy { StillUsing(this, windowWatcher) }
+  /** In child mode: the cover on screen, to change it only when needed. */
+  private var shownPlan: CoverPlan.Cover? = null
+  private var wentHomeAt = 0L
 
   private var cover: Cover? = null
   private var inShorts = false
@@ -56,6 +77,11 @@ class ShortsAccessibilityService : AccessibilityService() {
    */
   private val confirmLeftYouTube =
       Runnable {
+        if (mode == PhoneMode.CHILD_MODE) {
+          // In split screen YouTube can be there without being in front.
+          if (youTubeRoot() == null) leaveShorts()
+          return@Runnable
+        }
         val front = rootInActiveWindow?.packageName?.toString()
         if (front != null && front != YOUTUBE_PACKAGE) leaveShorts()
       }
@@ -101,29 +127,141 @@ class ShortsAccessibilityService : AccessibilityService() {
         }
       }
 
+  /** Child mode: saves the screen time and notices changes without an event. */
+  private val childModeLoop =
+      object : Runnable {
+        override fun run() {
+          ChildMode.checkProtection(this@ShortsAccessibilityService)
+          ChildMode.measureScreenTime(this@ShortsAccessibilityService)
+          lookAtWindows()
+          ChildModeNotification.update(this@ShortsAccessibilityService, look = true)
+          handler.postDelayed(this, CHILD_MODE_CHECK_MS)
+        }
+      }
+
+  /** Child mode: looks again shortly after a window changed. */
+  private var lookPending = false
+  private val lookAgain =
+      Runnable {
+        lookPending = false
+        lookAtWindows()
+      }
+  private val lookOnceMore = Runnable { lookAtWindows() }
+
+  /** Child mode: while an app is covered, for example if a call comes in. */
+  private val coverLoop =
+      object : Runnable {
+        override fun run() {
+          lookAtWindows()
+          handler.removeCallbacks(this)
+          if (shownPlan != null) handler.postDelayed(this, COVER_CHECK_MS)
+        }
+      }
+
+  /** Child mode: what is still on top after going home is let go. */
+  private val arrivedHome =
+      Runnable {
+        windowWatcher.letGoOfWindowsOnTop()
+        lookAtWindows()
+        // Android says nothing about the screen: a cover must not stay for good.
+        if (shownPlan != null && windowWatcher.plan(false) == CoverPlan.Keep) hideCover()
+      }
+
+  private val onChildModeChanged: () -> Unit = { applyMode() }
+
   override fun onServiceConnected() {
     super.onServiceConnected()
     overlay = OverlayController(this)
-    handler.removeCallbacks(heartbeatLoop)
-    handler.removeCallbacks(screenTimeLoop)
-    heartbeatLoop.run()
-    handler.postDelayed(screenTimeLoop, SCREEN_TIME_CHECK_MS)
+    isConnected = true
+    ChildMode.onServiceConnected(this)
+    ChildMode.addListener(onChildModeChanged)
+    CloudReporter.onLinkChanged = ::applyMode
     CloudReporter.onSettingsChanged = ::onParentSettingsChanged
+    applyMode(force = true)
+    handler.removeCallbacks(heartbeatLoop)
+    heartbeatLoop.run()
+  }
+
+  // ------------------------------------------------------------------- mode
+
+  private fun applyMode() = applyMode(force = false)
+
+  /** Watches what this phone needs now: a child's phone, child mode or nothing. */
+  private fun applyMode(force: Boolean) {
+    val next = ChildMode.mode(this)
+    if (next == mode && !force) return
+    mode = next
+    stopShorts()
+    hideCover()
+    handler.removeCallbacks(screenTimeLoop)
+    stopChildModeChecks()
+    windowWatcher.reset()
+    shorts = if (next == PhoneMode.CHILD_MODE) ChildModeShorts(this) else LinkedPhoneShorts(this)
+    askForEvents()
+    when (next) {
+      PhoneMode.LINKED -> handler.postDelayed(screenTimeLoop, SCREEN_TIME_CHECK_MS)
+      PhoneMode.CHILD_MODE -> {
+        childModeLoop.run()
+        stillUsing.start()
+      }
+      PhoneMode.IDLE -> Unit
+    }
+  }
+
+  private fun stopChildModeChecks() {
+    listOf(childModeLoop, lookAgain, lookOnceMore, coverLoop, arrivedHome)
+        .forEach(handler::removeCallbacks)
+    lookPending = false
+    stillUsing.stop()
+  }
+
+  /**
+   * Tells Android which events to send. Android may remember the last answer
+   * when it restarts the service, so this is always set again. For a linked
+   * phone it is the same as in res/xml/sensoryguard_accessibility.xml.
+   */
+  private fun askForEvents() {
+    val info = serviceInfo ?: return
+    info.packageNames = if (mode == PhoneMode.IDLE) arrayOf(packageName) else null
+    info.eventTypes =
+        when (mode) {
+          PhoneMode.IDLE -> 0
+          PhoneMode.LINKED -> LINKED_EVENTS
+          PhoneMode.CHILD_MODE -> LINKED_EVENTS or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        }
+    info.flags =
+        if (mode == PhoneMode.CHILD_MODE) {
+          AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+              AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        } else {
+          AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
+    serviceInfo = info
   }
 
   /** Called when protection is switched off in Accessibility settings. */
   override fun onUnbind(intent: Intent?): Boolean {
-    CloudReporter.onSettingsChanged = null
+    disconnect()
     handler.removeCallbacks(heartbeatLoop)
     handler.removeCallbacks(screenTimeLoop)
+    stopChildModeChecks()
+    ChildMode.onServiceOff(this)
     // The settings change may take a moment to be visible: report after it.
     CloudReporter.heartbeatAfter(this, UNBIND_REPORT_DELAY_MS)
     return super.onUnbind(intent)
   }
 
-  override fun onDestroy() {
+  private fun disconnect() {
+    isConnected = false
     CloudReporter.onSettingsChanged = null
+    CloudReporter.onLinkChanged = null
+    ChildMode.removeListener(onChildModeChanged)
+  }
+
+  override fun onDestroy() {
+    disconnect()
     if (::overlay.isInitialized) overlay.hide()
+    stillUsing.stop()
     handler.removeCallbacksAndMessages(null)
     super.onDestroy()
   }
@@ -131,16 +269,18 @@ class ShortsAccessibilityService : AccessibilityService() {
   override fun onInterrupt() = Unit
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-    if (event == null) return
+    if (event == null || mode == PhoneMode.IDLE) return
     // Timers can be delayed while the phone sleeps; using it catches up.
     CloudReporter.heartbeatIfDue(this)
+    if (mode == PhoneMode.CHILD_MODE) onChildModeEvent(event)
     val pkg = event.packageName?.toString() ?: return
 
-    if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+    if (mode == PhoneMode.LINKED &&
+        event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
       if (onAppInFront(pkg, event.className)) return
     }
-    // While the screen time cover is up, nothing else changes the screen.
-    if (cover == Cover.SCREEN_TIME) return
+    // While an app is covered, nothing else changes the screen.
+    if (cover == Cover.SCREEN_TIME || cover == Cover.LOCKED_APP) return
 
     if (pkg != YOUTUBE_PACKAGE) {
       // Another app's window: leave Shorts if it really took YouTube's place.
@@ -188,7 +328,12 @@ class ShortsAccessibilityService : AccessibilityService() {
 
     val limitMinutes = ProtectionStore.screenTimeLimitMinutes(this)
     val limitReached =
-        limitMinutes > 0 && ScreenTime.todayTotalMs(this) >= limitMinutes * MINUTE_MS
+        limitMinutes > 0 &&
+            Limits.isScreenTimeUp(
+                ScreenTime.todayTotalMs(this) +
+                    ProtectionStore.onOtherPhones(this, CloudReporter.today()).screenTimeMs,
+                limitMinutes,
+            )
     if (limitReached) {
       if (cover != Cover.SCREEN_TIME) {
         hideCover()
@@ -206,7 +351,7 @@ class ShortsAccessibilityService : AccessibilityService() {
       OverlayController.Content(
           title = "Screen time is up for today",
           message =
-              "You have used ${formatMinutes(limitMinutes)} today, the limit your parent set. " +
+              "You have used ${Limits.format(limitMinutes)} today, the limit your parent set. " +
                   "You can still make calls and send messages.",
           buttonText = "Go to home screen",
           onButton = {
@@ -215,14 +360,106 @@ class ShortsAccessibilityService : AccessibilityService() {
           },
       )
 
-  private fun formatMinutes(minutes: Int): String {
-    val hours = minutes / 60
-    val rest = minutes % 60
-    return when {
-      hours == 0 -> "$rest min"
-      rest == 0 -> if (hours == 1) "1 hour" else "$hours hours"
-      else -> "$hours h $rest min"
+  // ------------------------------------------------------------- child mode
+
+  /** A window opened, closed or moved: see whether something must be covered. */
+  private fun onChildModeEvent(event: AccessibilityEvent) {
+    val opened = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+    if (!opened && event.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return
+    windowWatcher.remember(event)
+    if (opened) lookAtWindows()
+    lookSoon()
+  }
+
+  /** Android's list of windows can be a moment behind. */
+  private fun lookSoon() {
+    // Not put off again and again by a window that keeps moving.
+    if (!lookPending) {
+      lookPending = true
+      handler.postDelayed(lookAgain, LOOK_AGAIN_MS)
     }
+    handler.removeCallbacks(lookOnceMore)
+    handler.postDelayed(lookOnceMore, LOOK_ONCE_MORE_MS)
+  }
+
+  private fun lookAtWindows() {
+    if (mode != PhoneMode.CHILD_MODE) return
+    // Shorts can also be covered when a call comes in.
+    if (cover == Cover.SHORT && windowWatcher.isInCall()) {
+      closeShorts()
+      return
+    }
+    when (val plan = windowWatcher.plan(ChildMode.isScreenTimeUp(this))) {
+      CoverPlan.Keep -> Unit
+      CoverPlan.Nothing -> if (shownPlan != null) hideCover()
+      CoverPlan.GoHome -> {
+        stopShorts()
+        hideCover()
+        // Once is enough for one window, which needs a moment to close.
+        if (SystemClock.elapsedRealtime() - wentHomeAt >= GO_HOME_AGAIN_MS) goHome()
+      }
+      is CoverPlan.Cover -> coverApp(plan)
+    }
+  }
+
+  private fun coverApp(plan: CoverPlan.Cover) {
+    if (plan == shownPlan && overlay.isShowing) return
+    stopShorts()
+    val locked = plan.reason == CoverPlan.Reason.LOCKED_APP
+    val content =
+        if (locked) lockedAppCover()
+        else childModeScreenTimeCover(ChildMode.child(this)?.screenTimeLimit ?: 0)
+    val bounds = plan.box?.let { Rect(it.left, it.top, it.right, it.bottom) }
+    if (!overlay.replace(content, bounds)) {
+      // It cannot be covered: then the app must not stay open.
+      goHome()
+      return
+    }
+    cover = if (locked) Cover.LOCKED_APP else Cover.SCREEN_TIME
+    shownPlan = plan
+    handler.removeCallbacks(coverLoop)
+    handler.postDelayed(coverLoop, COVER_CHECK_MS)
+  }
+
+  private fun lockedAppCover() =
+      OverlayController.Content(
+          title = "This app is locked",
+          message = "This phone is in Child mode. Ask your parent if you need this app.",
+          buttonText = "Go to home screen",
+          onButton = ::goHome,
+      )
+
+  private fun childModeScreenTimeCover(limitMinutes: Int) =
+      OverlayController.Content(
+          title = "Screen time is up for today",
+          message =
+              "You have used ${Limits.format(limitMinutes)} today, the limit your parent set. " +
+                  "You can still make calls.",
+          buttonText = "Go to home screen",
+          onButton = ::goHome,
+      )
+
+  /**
+   * Goes to the home screen. The cover stays until the app below is really
+   * gone, so the app cannot be seen or touched in between.
+   */
+  private fun goHome() {
+    wentHomeAt = SystemClock.elapsedRealtime()
+    performGlobalAction(GLOBAL_ACTION_HOME)
+    windowWatcher.leavingWindowsOnTop()
+    lookSoon()
+    handler.removeCallbacks(arrivedHome)
+    handler.postDelayed(arrivedHome, ARRIVED_HOME_MS)
+  }
+
+  /**
+   * YouTube's screen: the window in front, or in child mode also the other
+   * half of a split screen.
+   */
+  private fun youTubeRoot(): AccessibilityNodeInfo? {
+    val front = rootInActiveWindow
+    if (front?.packageName?.toString() == YOUTUBE_PACKAGE) return front
+    return if (mode == PhoneMode.CHILD_MODE) windowWatcher.rootOf(YOUTUBE_PACKAGE) else null
   }
 
   // ----------------------------------------------------------------- Shorts
@@ -272,8 +509,7 @@ class ShortsAccessibilityService : AccessibilityService() {
     if (!force && now - lastTreeCheckAt < TREE_CHECK_INTERVAL_MS) return
     lastTreeCheckAt = now
 
-    val root = rootInActiveWindow ?: return
-    if (root.packageName?.toString() != YOUTUBE_PACKAGE) return
+    val root = youTubeRoot() ?: return
     val visible = SHORTS_VIEW_IDS.any { id ->
       root.findAccessibilityNodeInfosByViewId("$YOUTUBE_PACKAGE:id/$id").isNotEmpty()
     }
@@ -283,7 +519,7 @@ class ShortsAccessibilityService : AccessibilityService() {
       counter.startSession()
       ProtectionStore.setDebugInfo(this, "Shorts player opened")
       // Pick up changes the parent made recently.
-      CloudReporter.refreshSettingsIfStale(this)
+      shorts.refreshControls()
       // The first Short starts when Shorts opens: count it once it is drawn.
       handler.postDelayed(checkAfterSwipe, SETTLE_DELAY_MS)
       handler.postDelayed(countWithoutSignature, OPEN_FALLBACK_DELAY_MS)
@@ -305,9 +541,8 @@ class ShortsAccessibilityService : AccessibilityService() {
    * after Shorts opens, or a new Short after a swipe.
    */
   private fun checkCurrentShort() {
-    if (!inShorts || cover != null) return
-    val root = rootInActiveWindow ?: return
-    if (root.packageName?.toString() != YOUTUBE_PACKAGE) return
+    if (!inShorts || cover != null || stillUsing.isShowing) return
+    val root = youTubeRoot() ?: return
     val signature = signatureOf(visibleShortsPage(root) ?: root) ?: return
     handler.removeCallbacks(countWithoutSignature)
     if (counter.onScreen(signature, SystemClock.elapsedRealtime())) countNewShort()
@@ -373,38 +608,32 @@ class ShortsAccessibilityService : AccessibilityService() {
    * next one.
    */
   private fun onParentSettingsChanged() {
+    lookAtWindows()
     if (!inShorts || cover != null) return
-    val day = CloudReporter.today()
-    val (seenToday, _) = ProtectionStore.todayCounts(this, day)
-    val content = coverFor(seenToday) ?: return
+    val content = coverFor(shorts.seenToday()) ?: return
     showCover(Cover.SHORT, content)
-    if (overlay.isShowing) {
-      ProtectionStore.recordHidden(this, day)
-      CloudReporter.recordHidden(this)
-    }
+    if (overlay.isShowing) shorts.addHidden()
   }
 
   /** The cover for the Short numbered [seenToday] today, or null to show it. */
   private fun coverFor(seenToday: Int): OverlayController.Content? {
-    val limit = ProtectionStore.dailyLimit(this)
+    val limit = shorts.dailyLimit
     return when {
-      limit in 1 until seenToday -> limitReachedCover(limit)
-      ProtectionStore.isDemoMode(this) -> hiddenShortCover()
+      Limits.isOverShorts(seenToday, limit) -> limitReachedCover(limit)
+      shorts.isDemoMode -> hiddenShortCover()
       else -> null
     }
   }
 
   /** A new Short is on screen: count it and apply the parent's controls. */
   private fun countNewShort() {
-    if (cover != null) return
+    if (cover != null || stillUsing.isShowing) return
 
-    val day = CloudReporter.today()
-    val seenToday = ProtectionStore.recordShort(this, day)
-    val content = coverFor(seenToday)
-    if (content != null) showCover(Cover.SHORT, content)
-    val hidden = content != null && overlay.isShowing
-    if (hidden) ProtectionStore.recordHidden(this, day)
-    CloudReporter.recordShort(this, hidden)
+    shorts.addShort { seenToday ->
+      val content = coverFor(seenToday)
+      if (content != null) showCover(Cover.SHORT, content)
+      content != null && overlay.isShowing
+    }
   }
 
   private fun hiddenShortCover() =
@@ -426,6 +655,11 @@ class ShortsAccessibilityService : AccessibilityService() {
       )
 
   private fun leaveShorts() {
+    stopShorts()
+    if (cover == Cover.SHORT) hideCover()
+  }
+
+  private fun stopShorts() {
     inShorts = false
     shortsMissing = 0
     handler.removeCallbacks(confirmLeftYouTube)
@@ -434,7 +668,6 @@ class ShortsAccessibilityService : AccessibilityService() {
     handler.removeCallbacks(checkAfterChange)
     changeCheckPending = false
     handler.removeCallbacks(countWithoutSignature)
-    if (cover == Cover.SHORT) hideCover()
   }
 
   /** Removes the cover and goes to the home screen. */
@@ -468,6 +701,11 @@ class ShortsAccessibilityService : AccessibilityService() {
   // ----------------------------------------------------------------- cover
 
   private fun showCover(kind: Cover, content: OverlayController.Content) {
+    if (mode == PhoneMode.CHILD_MODE && windowWatcher.isInCall()) {
+      // A cover would hide the call as well.
+      closeShorts()
+      return
+    }
     overlay.show(content)
     cover = if (overlay.isShowing) kind else null
   }
@@ -475,9 +713,16 @@ class ShortsAccessibilityService : AccessibilityService() {
   private fun hideCover() {
     overlay.hide()
     cover = null
+    shownPlan = null
+    handler.removeCallbacks(coverLoop)
   }
 
   companion object {
+    /** True while Android has the service running. */
+    @Volatile
+    var isConnected = false
+      private set
+
     /** True if SensoryGuard's accessibility service is switched on. */
     fun isEnabled(context: Context): Boolean {
       val expected = ComponentName(context, ShortsAccessibilityService::class.java)
@@ -525,7 +770,19 @@ class ShortsAccessibilityService : AccessibilityService() {
     private const val MAX_TEXT_LENGTH = 120
     private const val UNBIND_REPORT_DELAY_MS = 1_500L
     private const val SCREEN_TIME_CHECK_MS = 60_000L
-    private const val MINUTE_MS = 60_000L
+
+    private const val LINKED_EVENTS =
+        AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
+            AccessibilityEvent.TYPE_VIEW_SCROLLED
+
+    // Child mode.
+    private const val CHILD_MODE_CHECK_MS = 30_000L
+    private const val COVER_CHECK_MS = 1_000L
+    private const val LOOK_AGAIN_MS = 150L
+    private const val LOOK_ONCE_MORE_MS = 600L
+    private const val ARRIVED_HOME_MS = 1_500L
+    private const val GO_HOME_AGAIN_MS = 1_000L
 
     /** A scrolled view at least this tall (share of the screen) is the Shorts pager. */
     private const val PAGER_HEIGHT_RATIO = 0.75f

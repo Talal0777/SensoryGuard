@@ -83,16 +83,32 @@ object ScreenTime {
   /**
    * Screen time between [fromMs] and [toMs], with apps sorted by time, or
    * null without usage access.
+   *
+   * @param openSinceMs also look from here on for an app that was already open
+   *   at [fromMs]
+   * @param leaveOut apps that do not count
    */
-  fun measure(context: Context, fromMs: Long, toMs: Long): Day? =
+  fun measure(
+      context: Context,
+      fromMs: Long,
+      toMs: Long,
+      openSinceMs: Long = fromMs,
+      leaveOut: (String) -> Boolean = { false },
+  ): Day? =
       try {
-        measureOrThrow(context, fromMs, toMs)
+        measureOrThrow(context, fromMs, toMs, openSinceMs, leaveOut)
       } catch (ignored: RuntimeException) {
         // Usage access was switched off while reading: nothing to measure.
         null
       }
 
-  private fun measureOrThrow(context: Context, fromMs: Long, toMs: Long): Day? {
+  private fun measureOrThrow(
+      context: Context,
+      fromMs: Long,
+      toMs: Long,
+      openSinceMs: Long,
+      leaveOut: (String) -> Boolean,
+  ): Day? {
     if (!hasAccess(context) || toMs <= fromMs) return null
     val manager = context.getSystemService(UsageStatsManager::class.java) ?: return null
     val ignored = ignoredPackages(context)
@@ -109,7 +125,7 @@ object ScreenTime {
       current = null
     }
 
-    val events = manager.queryEvents(fromMs, toMs)
+    val events = manager.queryEvents(minOf(openSinceMs, fromMs), toMs)
     val event = UsageEvents.Event()
     while (events.hasNextEvent()) {
       events.getNextEvent(event)
@@ -146,7 +162,7 @@ object ScreenTime {
     val packageManager = context.packageManager
     val apps =
         totals
-            .filter { it.value >= MIN_APP_MS }
+            .filter { it.value >= MIN_APP_MS && !leaveOut(it.key) }
             .map { (pkg, ms) -> AppUsage(pkg, labelOf(packageManager, pkg), ms) }
             .sortedByDescending { it.ms }
     return Day(apps.sumOf { it.ms }, apps)

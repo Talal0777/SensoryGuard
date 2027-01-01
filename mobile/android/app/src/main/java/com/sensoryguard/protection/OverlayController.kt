@@ -3,6 +3,7 @@ package com.sensoryguard.protection
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
@@ -13,7 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * The black cover drawn over a Short. It is an accessibility overlay, so it
+ * The black cover drawn over a Short or an app. It is an accessibility overlay, so it
  * needs no "draw over other apps" permission, and it blocks touches to the
  * video underneath until the child moves on.
  */
@@ -36,7 +37,24 @@ class OverlayController(
 
   fun show(content: Content) {
     if (view != null) return
-    val root = buildView(content)
+    add(buildView(content), bounds = null)
+  }
+
+  /**
+   * Shows [content] instead of what is there, without a moment in between in
+   * which the app below can be seen or touched. With [bounds], only that part
+   * of the screen is covered. Returns false if it could not be shown; then
+   * nothing has changed.
+   */
+  fun replace(content: Content, bounds: Rect?): Boolean {
+    val old = view
+    val new = if (bounds == null) buildView(content) else buildSmallView(content)
+    if (!add(new, bounds)) return false
+    old?.let(::remove)
+    return true
+  }
+
+  private fun add(root: View, bounds: Rect?): Boolean {
     val params =
         WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -46,18 +64,30 @@ class OverlayController(
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.OPAQUE,
         )
-    try {
+    if (bounds != null) {
+      params.gravity = Gravity.TOP or Gravity.START
+      params.x = bounds.left
+      params.y = bounds.top
+      params.width = bounds.width()
+      params.height = bounds.height()
+    }
+    return try {
       windowManager.addView(root, params)
       view = root
+      true
     } catch (ignored: RuntimeException) {
       // The service is not connected (for example it was just switched off).
-      view = null
+      false
     }
   }
 
   fun hide() {
     val current = view ?: return
     view = null
+    remove(current)
+  }
+
+  private fun remove(current: View) {
     try {
       windowManager.removeView(current)
     } catch (ignored: RuntimeException) {
@@ -72,6 +102,18 @@ class OverlayController(
               service.resources.displayMetrics,
           )
           .toInt()
+
+  /** For a small window: only the title, because a button may not fit. */
+  private fun buildSmallView(content: Content): View =
+      TextView(service).apply {
+        text = content.title
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        gravity = Gravity.CENTER
+        setBackgroundColor(Color.BLACK)
+        setPadding(dp(8), dp(8), dp(8), dp(8))
+        isClickable = true // swallow touches meant for the window
+      }
 
   private fun buildView(content: Content): View {
     val context = service
