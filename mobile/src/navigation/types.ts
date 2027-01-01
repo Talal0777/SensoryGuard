@@ -24,7 +24,10 @@ export type InfoPage = 'account' | 'privacy' | 'about';
  */
 export type RootStackParamList = {
   Splash: undefined;
+  /** Child mode on this phone, or two phones? */
   RoleSelect: undefined;
+  /** Two phones: is this the parent's or the child's? */
+  WhoAreYou: undefined;
   Login: undefined;
   SignUp: undefined;
   ForgotPassword: { email?: string } | undefined;
@@ -39,6 +42,17 @@ export type RootStackParamList = {
   /** Screen time limit, Shorts limit and demo mode. */
   Limits: { childId: string };
   Info: { page: InfoPage };
+  /** Child mode on this phone: setup, then who gets it. */
+  GivePhone: { childId: string } | undefined;
+  AllowedApps: { childId: string };
+  /** Asked before a start for a child without any limit. */
+  NoLimits: { childId: string };
+  /** "change" asks for the current PIN first. */
+  SetPin: { mode: 'first' | 'change' };
+  /** "new" asks for the PIN first. */
+  RecoveryCode: { mode: 'first' | 'new' };
+  /** What a child did on the parent's phones in the last week. */
+  ChildModeHistory: { childId: string };
   ChildHome: { scannedCode?: string } | undefined;
   ScanCode: undefined;
   /** Explains one setup step and asks for consent before settings open. */

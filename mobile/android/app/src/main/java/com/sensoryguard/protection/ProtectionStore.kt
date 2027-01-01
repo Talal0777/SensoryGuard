@@ -1,6 +1,8 @@
 package com.sensoryguard.protection
 
 import android.content.Context
+import com.sensoryguard.protection.childmode.DailyUse
+import com.sensoryguard.protection.childmode.OtherPhones
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONException
@@ -55,6 +57,7 @@ object ProtectionStore {
           .remove(KEY_SCREEN_TIME_DAY)
           .remove(KEY_PENDING)
           .remove(KEY_BATCH)
+          .remove(KEY_OTHER_PHONES)
     }
     edit.apply()
     return otherChild
@@ -88,6 +91,23 @@ object ProtectionStore {
         .putInt(KEY_SCREEN_TIME_LIMIT, screenTimeLimitMinutes.coerceIn(0, MINUTES_PER_DAY))
         .putLong(KEY_SETTINGS_AT, System.currentTimeMillis())
         .apply()
+  }
+
+  /**
+   * What the child used on [day] on a parent's phone in child mode, as last
+   * read from the server. The daily limits count for all phones together.
+   */
+  fun onOtherPhones(context: Context, day: String): DailyUse {
+    val saved = prefs(context).getString(KEY_OTHER_PHONES, null) ?: return DailyUse()
+    return try {
+      OtherPhones.fromJson(JSONArray(saved)).on(day)
+    } catch (ignored: JSONException) {
+      DailyUse()
+    }
+  }
+
+  fun setOtherPhones(context: Context, otherPhones: OtherPhones) {
+    prefs(context).edit().putString(KEY_OTHER_PHONES, otherPhones.toJson().toString()).apply()
   }
 
   // ----------------------------------------------------- today on this phone
@@ -215,6 +235,7 @@ object ProtectionStore {
   private const val KEY_DAILY_LIMIT = "dailyLimit"
   private const val KEY_SCREEN_TIME_LIMIT = "screenTimeLimit"
   private const val KEY_SCREEN_TIME_DAY = "screenTimeReportedDay"
+  private const val KEY_OTHER_PHONES = "otherPhones"
   private const val KEY_SETTINGS_AT = "settingsFetchedAt"
   private const val KEY_COUNT_DAY = "countDay"
   private const val KEY_SEEN_TODAY = "seenToday"

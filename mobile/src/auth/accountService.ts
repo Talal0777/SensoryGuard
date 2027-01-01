@@ -1,4 +1,5 @@
 import { createTemporaryClient, supabase } from '../backend/supabase';
+import { checkChildModeIsOff } from '../childMode/sharedPhone';
 import { errorCode, errorWithCode } from './authErrors';
 import { chooseGoogleAccount, logOut } from './authService';
 import type { AuthProfile } from './session';
@@ -14,6 +15,8 @@ export async function deleteAccount(
   profile: AuthProfile,
   password: string,
 ): Promise<boolean> {
+  await checkChildModeIsOff();
+
   // An earlier try may have worked while its reply got lost on the way.
   const { error: accountError } = await supabase.auth.getUser();
   if (errorCode(accountError) === 'user_not_found') {

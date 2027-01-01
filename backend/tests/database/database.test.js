@@ -42,12 +42,17 @@ describe('what is open', () => {
     expect(rows).toEqual(
       [
         'private.pairing_attempts',
+        'private.shared_phone_codes',
+        'public.child_mode_apps',
+        'public.child_mode_days',
+        'public.child_mode_sessions',
         'public.children',
         'public.daily_app_usage',
         'public.daily_reports',
         'public.devices',
         'public.pairing_codes',
         'public.profiles',
+        'public.shared_phones',
       ].map(name => ({ name, on: true })),
     );
   });
@@ -81,12 +86,15 @@ describe('what is open', () => {
         and has_table_privilege('authenticated', c.oid, p.privilege)
       order by 1, 2`);
     expect(tables.map(row => `${row.name} ${row.privilege}`)).toEqual([
+      'child_mode_apps SELECT',
+      'child_mode_days SELECT',
       'children DELETE',
       'children SELECT',
       'daily_app_usage SELECT',
       'daily_reports SELECT',
       'devices DELETE',
       'profiles SELECT',
+      'shared_phones SELECT',
     ]);
 
     const columns = await db.admin(`
@@ -115,15 +123,19 @@ describe('what is open', () => {
       'create_child',
       'delete_my_account',
       'issue_pairing_code',
+      'issue_shared_phone_code',
       'redeem_pairing_code',
+      'register_shared_phone',
+      'remove_shared_phone',
       'sync_device',
+      'sync_shared_phone',
     ]);
   });
 
   test('check.sql finds no problem', async () => {
     const file = path.join(__dirname, '..', '..', 'supabase', 'check.sql');
     const rows = await db.admin(fs.readFileSync(file, 'utf8'));
-    expect(rows).toHaveLength(14);
+    expect(rows).toHaveLength(20);
     expect(rows.filter(row => row.result !== 'OK')).toEqual([]);
   });
 
@@ -157,16 +169,25 @@ describe('the nightly cleanup', () => {
 
   test('removes only unlinked phones that were not used for 30 days', async () => {
     const { phone: linked, parent } = await db.newLinkedFamily();
+    const shared = await db.newSharedPhone(parent);
     const idle = await db.newPhone();
     const withoutSession = await db.newPhone();
     const stillUsed = await db.newPhone();
     const recent = await db.newPhone();
-    for (const old of [linked, parent, idle, withoutSession, stillUsed]) {
+    for (const old of [
+      linked,
+      parent,
+      shared,
+      idle,
+      withoutSession,
+      stillUsed,
+    ]) {
       await madeDaysAgo(old, 60);
     }
     await madeDaysAgo(recent, 29);
     await usedDaysAgo(linked, 60);
     await usedDaysAgo(parent, 60);
+    await usedDaysAgo(shared, 60);
     await usedDaysAgo(idle, 31);
     await usedDaysAgo(stillUsed, 1);
 
@@ -176,7 +197,7 @@ describe('the nightly cleanup', () => {
 
     expect(await exists(idle)).toBe(false);
     expect(await exists(withoutSession)).toBe(false);
-    for (const kept of [linked, parent, stillUsed, recent]) {
+    for (const kept of [linked, parent, shared, stillUsed, recent]) {
       expect(await exists(kept)).toBe(true);
     }
   });

@@ -1,4 +1,5 @@
 import { formatAgo, getPresence } from '../family/presence';
+import { isSilent, lastHeardMs, runningSession } from '../family/sessions';
 import type { ChildRecord } from '../family/types';
 
 /** After this long without contact, the parent is warned. */
@@ -9,11 +10,60 @@ export type ChildAlert = {
     | 'protection-off'
     | 'no-contact'
     | 'uninstall-protection-off'
-    | 'usage-access-off';
+    | 'usage-access-off'
+    | 'child-mode-off'
+    | 'child-mode-silent';
   tone: 'danger' | 'warning';
   title: string;
   text: string;
 };
+
+/**
+ * While a child has the parent's phone:
+ *   - Child mode cannot protect it (Accessibility or Usage access is off)
+ *   - it has stopped reporting (phone off, offline, SensoryGuard stopped)
+ */
+function getChildModeAlerts(child: ChildRecord, nowMs: number): ChildAlert[] {
+  const session = runningSession(child);
+  if (!session) {
+    return [];
+  }
+  const alerts: ChildAlert[] = [];
+  if (session.phone?.protectionOn === false) {
+    const since = session.phone.protectionChangedAtMs;
+    alerts.push({
+      key: 'child-mode-off',
+      tone: 'danger',
+      title: since
+        ? `Child mode protection turned off ${formatAgo(since, nowMs)}`
+        : 'Child mode protection is off',
+      text: `${child.name} has ${session.phoneModel} in Child mode, but Shorts and apps are not being checked. Take the phone back and check SensoryGuard.`,
+    });
+  }
+  if (isSilent(session, nowMs)) {
+    alerts.push({
+      key: 'child-mode-silent',
+      tone: 'warning',
+      title: `No Child mode report for ${formatAgo(
+        lastHeardMs(session),
+        nowMs,
+      ).replace(/ ago$/, '')}`,
+      text: `${session.phoneModel} was given to ${child.name} and has not reported since then. It may be switched off, offline, or SensoryGuard may have been stopped. If you already stopped Child mode there, this goes away once that phone is online. If you no longer use it, remove it in Settings.`,
+    });
+  }
+  return alerts;
+}
+
+/** Everything the parent should know about a child, own phone first. */
+export function getChildAlerts(
+  child: ChildRecord,
+  nowMs: number,
+): ChildAlert[] {
+  return [
+    ...getOwnPhoneAlerts(child, nowMs),
+    ...getChildModeAlerts(child, nowMs),
+  ];
+}
 
 /**
  * Things the parent should know about a linked phone, most serious first:
@@ -22,10 +72,7 @@ export type ChildAlert = {
  *   - uninstall protection is off
  *   - screen time cannot be measured (usage access is off)
  */
-export function getChildAlerts(
-  child: ChildRecord,
-  nowMs: number,
-): ChildAlert[] {
+function getOwnPhoneAlerts(child: ChildRecord, nowMs: number): ChildAlert[] {
   if (child.status !== 'connected') {
     return [];
   }

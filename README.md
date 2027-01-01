@@ -3,18 +3,20 @@
 Real-time multimodal safeguard for YouTube Shorts on Android.
 Final Year Project.
 
-One Android app with two modes:
+One Android app for parents and children:
 
 - **Parent mode:** sign in, link a child's phone with a QR code, see each
   child's status, Shorts and screen time, and set limits.
-- **Child mode:** runs on the child's phone, notices YouTube Shorts, covers
-  them when the parent's controls say so, and reports to the parent.
+- **Child's phone:** notices YouTube Shorts, covers them when the parent's
+  controls say so, and reports to the parent.
+- **Child mode:** a parent gives their own phone to a child for a while. Only
+  the apps they allowed open, and a PIN takes the phone back.
 
 ## Repository layout
 
 | Folder | What it holds | Status |
 |---|---|---|
-| `mobile/` | React Native app (parent mode + child mode) | Pairing, protection, reports, screen time, parent controls, settings |
+| `mobile/` | React Native app (parent, child's phone, Child mode) | Pairing, protection, Child mode, reports, screen time, parent controls, settings |
 | `backend/` | PostgreSQL database on Supabase: tables, security rules, functions and their tests | In use |
 | `website/` | Project website and parent web dashboard | Planned |
 | `ml/` | Datasets, model training and evaluation | Data preparation and baselines; detection models in FYP 2 |
@@ -33,7 +35,14 @@ One Android app with two modes:
 - Alerts when protection is switched off, the phone has not checked in for a
   day, or uninstall protection or screen time is off
 
-**Child**
+**Child mode on the parent's phone**
+- PIN, recovery code, and a list of allowed apps for each child
+- The daily limits count all phones together
+- Summary after each time, and a 7-day history
+- Quick settings button, a quiet notification, and a question after a long break
+- Warnings when protection is off or reports stop
+
+**Child's phone**
 - Three guided setup steps: protection (Accessibility), screen time
   (Usage access) and uninstall protection (device admin)
 - Shorts are covered in demo mode or once the daily Shorts limit is used up

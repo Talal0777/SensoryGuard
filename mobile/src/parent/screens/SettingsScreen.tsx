@@ -1,13 +1,20 @@
 import React, { useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../../auth/AuthProvider';
+import { getAuthErrorMessage } from '../../auth/authErrors';
 import { logOut } from '../../auth/authService';
+import { addQuickButton } from '../../childMode/addQuickButton';
+import { isChildModeRunning } from '../../childMode/sharedPhone';
+import { useChildMode } from '../../childMode/useChildMode';
 import { APP_VERSION } from '../../config/app';
 import { useTabBarSpace } from '../../navigation/TabBar';
 import type { ParentTabScreenProps } from '../../navigation/types';
 import { HeroScreen, ListRow, SecondaryButton } from '../../shared/components';
 import { useRole } from '../../shared/state/RoleProvider';
 import { colors, fonts, spacing, typography } from '../../theme';
+import { formatAgo } from '../../family/presence';
+import type { SharedPhone } from '../../family/types';
+import { useFamily, useFamilyStore } from '../FamilyProvider';
 import { DeleteAccountModal } from '../components/DeleteAccountModal';
 
 const CIRCLES = [
@@ -16,13 +23,20 @@ const CIRCLES = [
   { right: 76, top: 46, size: 28 },
 ];
 
-/** Parent settings: account, privacy, about, log out and delete account. */
+/**
+ * Parent settings: account, privacy and about, Child mode with its PIN and
+ * phones, log out and delete account.
+ */
 export function SettingsScreen({
   navigation,
 }: ParentTabScreenProps<'Settings'>) {
   const { profile } = useAuth();
   const { resetRole } = useRole();
   const bottomSpace = useTabBarSpace();
+  const { status: childMode, refresh: refreshChildMode } = useChildMode();
+  const { sharedPhones, statusMs } = useFamily();
+  const family = useFamilyStore();
+  const [removing, setRemoving] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -32,7 +46,11 @@ export function SettingsScreen({
     .toUpperCase();
 
   const confirmLogOut = () => {
-    Alert.alert('Log out?', 'You can log back in at any time.', [
+    const unsent = (childMode?.unsentSessions ?? 0) > 0;
+    const text = unsent
+      ? 'You can log back in at any time. Some Child mode reports are not sent yet. Without internet they will be lost.'
+      : 'You can log back in at any time.';
+    Alert.alert('Log out?', text, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Log out',
@@ -42,9 +60,14 @@ export function SettingsScreen({
           try {
             await logOut();
             // The auth listener switches back to the login screen.
-          } catch {
+          } catch (error) {
             setLoggingOut(false);
-            Alert.alert("Couldn't log out", 'Please try again.');
+            Alert.alert(
+              "Couldn't log out",
+              isChildModeRunning(error)
+                ? getAuthErrorMessage(error)
+                : 'Please try again.',
+            );
           }
         },
       },
@@ -66,8 +89,44 @@ export function SettingsScreen({
     );
   };
 
+  const confirmRemovePhone = (phone: SharedPhone) => {
+    const isThis = phone.id === childMode?.phoneId;
+    Alert.alert(
+      `Remove ${phone.model}?`,
+      isThis
+        ? 'This phone is set up again the next time you give it to a child. Reports that it has already sent stay.'
+        : 'It can no longer send Child mode reports. What it has already sent stays. If a child has it now, it stays in Child mode until your PIN is entered there.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            setRemoving(phone.id);
+            try {
+              await family.removeSharedPhone(phone.id);
+            } catch {
+              Alert.alert(
+                "Couldn't remove the phone",
+                'Check your internet connection and try again.',
+              );
+            }
+            setRemoving(null);
+          },
+        },
+      ],
+    );
+  };
+
   const handleResetRole = async () => {
-    await logOut().catch(() => undefined);
+    try {
+      await logOut();
+    } catch (error) {
+      if (isChildModeRunning(error)) {
+        Alert.alert("Couldn't change this", getAuthErrorMessage(error));
+        return;
+      }
+    }
     await resetRole();
   };
 
@@ -125,6 +184,72 @@ export function SettingsScreen({
             onPress={() => navigation.navigate('Info', { page: 'about' })}
           />
         </View>
+        {childMode?.pinSet || sharedPhones.length > 0 ? (
+          <View testID="child-mode-settings">
+            <Text style={styles.heading}>Child mode</Text>
+            <View style={styles.rows}>
+              {childMode?.pinSet ? (
+                <>
+                  <ListRow
+                    testID="change-pin-row"
+                    icon="lock"
+                    title="Change PIN"
+                    subtitle="Asks for your current PIN first"
+                    arrow
+                    onPress={() =>
+                      navigation.navigate('SetPin', { mode: 'change' })
+                    }
+                  />
+                  <ListRow
+                    testID="new-code-row"
+                    icon="edit"
+                    title="New recovery code"
+                    subtitle="The old code stops working"
+                    arrow
+                    onPress={() =>
+                      navigation.navigate('RecoveryCode', { mode: 'new' })
+                    }
+                  />
+                  {childMode.quickSettingsButton === 'added' ? null : (
+                    <ListRow
+                      testID="quick-button-row"
+                      icon="plus"
+                      title="Add quick settings button"
+                      subtitle="Give the phone to your child from any screen"
+                      onPress={async () => {
+                        await addQuickButton(childMode.quickSettingsButton);
+                        refreshChildMode();
+                      }}
+                    />
+                  )}
+                </>
+              ) : null}
+              {sharedPhones.map(phone => (
+                <ListRow
+                  key={phone.id}
+                  testID={`shared-phone-${phone.id}`}
+                  icon="phone"
+                  title={
+                    removing === phone.id
+                      ? 'Removing…'
+                      : `Remove ${phone.model}`
+                  }
+                  subtitle={
+                    phone.id === childMode?.phoneId
+                      ? 'This phone'
+                      : `Last heard from ${formatAgo(
+                          phone.lastSeenAtMs,
+                          statusMs,
+                        )}`
+                  }
+                  tone="danger"
+                  onPress={() => confirmRemovePhone(phone)}
+                  disabled={removing !== null}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
         <View style={[styles.rows, styles.accountRows]}>
           <ListRow
             testID="logout-button"
@@ -202,6 +327,12 @@ const styles = StyleSheet.create({
   },
   rows: {
     gap: 10,
+  },
+  heading: {
+    ...typography.heading,
+    fontSize: 18,
+    marginTop: spacing.lg,
+    marginBottom: spacing.sm,
   },
   accountRows: {
     marginTop: spacing.lg,

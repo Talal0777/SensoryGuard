@@ -14,6 +14,7 @@ export { ScreenContainer } from './ScreenContainer';
 export { ScreenHeader } from './ScreenHeader';
 export { SmoothBar } from './SmoothBar';
 export { SecondaryButton } from './SecondaryButton';
+export { Stat } from './Stat';
 export { StatusPill } from './StatusPill';
 export { TextField } from './TextField';
 export { TextLink } from './TextLink';

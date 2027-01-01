@@ -26,7 +26,9 @@ test('shows the splash screen first', async () => {
 
 test('goes to role selection on first launch', async () => {
   await renderApp();
-  expect(await screen.findByText('Which one are you?')).toBeOnTheScreen();
+  expect(
+    await screen.findByText('How will you use this phone?'),
+  ).toBeOnTheScreen();
 });
 
 test('a parent who is logged out sees the login screen', async () => {

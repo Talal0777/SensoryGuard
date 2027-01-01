@@ -133,4 +133,9 @@ dependencies {
     } else {
         implementation jscFlavor
     }
+
+    // Unit tests of the protection service's logic, run on the PC.
+    testImplementation("junit:junit:4.13.2")
+    // Android's own org.json is only a stub there.
+    testImplementation("org.json:json:20180813")
 }

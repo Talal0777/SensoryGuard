@@ -146,7 +146,8 @@ export function LimitsScreen({ navigation, route }: RootScreenProps<'Limits'>) {
         </PastelCard>
 
         <Text style={styles.note}>
-          Changes reach the phone within a minute.
+          Changes reach the phone within a minute. The limits count all phones
+          together, also yours in Child mode.
         </Text>
       </ScrollView>
     </ScreenContainer>

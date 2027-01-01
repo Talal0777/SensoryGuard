@@ -1,11 +1,13 @@
 # SensoryGuard mobile app
 
-One React Native app with two modes:
+One React Native app for parents and children:
 
 - **Parent mode:** link a child's phone with a QR code, see each child's
   status, Shorts and screen time, and set limits
-- **Child mode:** protects the phone while watching YouTube Shorts and
+- **Child's phone:** protects the phone while watching YouTube Shorts and
   reports to the parent
+- **Child mode:** a parent gives their own phone to a child for a while. Only
+  the apps they allowed open, and a PIN takes the phone back
 
 Android only. React Native 0.89 (New Architecture), TypeScript.
 
@@ -56,6 +58,9 @@ install, then turn it back on.
 | `npm run check`     | Typecheck + lint + tests (run before every pull request) |
 | `npm run format`    | Formats code with Prettier                               |
 
+The rules of the protection service have their own tests. They run on the PC, from
+the `android` folder: `.\gradlew testDebugUnitTest`.
+
 ## Folder structure
 
 ```
@@ -77,14 +82,27 @@ src/
 │   └── screens/            LoginScreen, SignUpScreen, ForgotPasswordScreen,
 │                           EnterCodeScreen (6-digit code from the email)
 ├── onboarding/
-│   ├── screens/            SplashScreen, RoleSelectScreen
+│   ├── screens/            SplashScreen, RoleSelectScreen (Child mode or two phones),
+│   │                       WhoAreYouScreen (parent or child)
 │   ├── components/         RoleCard
-│   └── illustrations/      ParentsIllustration, ChildIllustration, PersonPair
+│   └── illustrations/      the pictures on the cards
 ├── family/                 the parent's children: requests, live updates, saved copy
 ├── pairing/                linking a child's phone to a parent with a code
 ├── reports/                today and the 7-day history
 ├── native/                 interface to the Kotlin protection module
-├── protection/             child mode: protection status, settings shortcuts and
+├── childMode/              a parent's own phone, given to a child
+│   ├── ChildModeGate.tsx   stands above the whole app: while a child has the phone,
+│   │                       only Child mode's own screens exist
+│   ├── ChildModeNavigator.tsx  those screens, with their own navigation
+│   ├── sharedPhone.ts      registering this phone, logging out
+│   ├── startChild.ts       starting, and what is in the way
+│   ├── passwordStop.ts     stopping with the account password
+│   ├── allowedApps.ts      the apps chosen for each child, on this phone
+│   ├── screens/            before: GivePhone, SetPin, RecoveryCode, AllowedApps,
+│   │                       NoLimits; during: ChildModeOn, EnterPin, ForgotPin;
+│   │                       after: Summary, ChildModeHistory
+│   └── components/         PinPad, WaitCard, PhoneSetup, PhoneSplit, SessionCard, ...
+├── protection/             protection status, settings shortcuts, setup steps and
 │                           disclosures.ts (what the consent screens say)
 ├── parent/
 │   ├── screens/            tabs: ParentHomeScreen, ReportsScreen, AlertsScreen,
@@ -111,24 +129,38 @@ android/                    native Android project
     ├── ShortsAccessibilityService.kt  notices Shorts, covers them, enforces limits
     ├── ShortCounter.kt                decides when a new Short starts (counting)
     ├── OverlayController.kt           the black cover
+    ├── ShortsBook.kt                  where Shorts are counted, and with which limits
     ├── ScreenTime.kt                  screen time per app from usage events
     ├── CloudReporter.kt               reports to the parent in the background
     ├── DeviceSession.kt               the child phone's own anonymous sign-in
     ├── SupabaseApi.kt                 requests to Supabase
     ├── UninstallGuard.kt              uninstall protection (device admin)
     ├── ProtectionStore.kt             link, controls and counts on the phone
-    └── ProtectionModule.kt            the bridge to the JavaScript side
+    ├── ProtectionModule.kt            the bridge to the JavaScript side
+    └── childmode/                     a parent's own phone, given to a child
+        ├── ChildMode.kt               start, stop, saving, what the parent is told
+        ├── ChildModeState.kt          sessions, counts, limits and batches (rules only)
+        ├── ChildModeJson.kt           the state as text, to save it
+        ├── ChildModeLock.kt           PIN, recovery code and wrong tries on the phone
+        ├── Secrets.kt, TryLimit.kt    hashes and waiting times (rules only)
+        ├── DailyUse.kt, DayParts.kt   use per day, limits, splitting at midnight
+        ├── SyncMessages.kt            what is sent to the database and what it answers
+        ├── InstalledApps.kt           asks Android which app does what
+        ├── AppRules.kt                which apps are open, allowed or locked (rules only)
+        ├── WindowWatcher.kt           reads the windows on the screen
+        └── WindowRules.kt             what to cover (rules only)
 ```
 
 ## How the app decides what to show
 
-| Situation                | Screen                                                                   |
-| ------------------------ | ------------------------------------------------------------------------ |
-| Loading (at least 1.5 s) | Splash                                                                   |
-| No role chosen           | Role select                                                              |
-| Child                    | Child home (link to parent, or setup and today) → Scan code              |
-| Parent, logged out       | Login → Sign up / Forgot password → Enter code                           |
-| Parent, logged in        | Tabs: Home, Reports, Alerts, Settings → Add child, Limits, Child details |
+| Situation                | Screen                                                                                        |
+| ------------------------ | --------------------------------------------------------------------------------------------- |
+| Loading (at least 1.5 s) | Splash                                                                                        |
+| A child has this phone   | Child mode is on → Enter PIN → Forgot PIN; then the summary. Nothing else                     |
+| No role chosen           | Role select → Which one are you?                                                              |
+| Child                    | Child home (link to parent, or setup and today) → Scan code                                   |
+| Parent, logged out       | Login → Sign up / Forgot password → Enter code                                                |
+| Parent, logged in        | Tabs: Home, Reports, Alerts, Settings → Add child, Limits, Child details, Give phone to child |
 
 Logging in, logging out or changing the role switches screens automatically.
 
@@ -146,7 +178,7 @@ Dashboard settings the app depends on (Authentication):
 
 - Email: on, confirm email on, minimum password length 8, email OTP length **6**.
 - Google: on, with the web client ID from `src/config/google.ts`.
-- Anonymous sign-ins: on (used by child phones).
+- Anonymous sign-ins: on (used by child phones and by Child mode).
 - Custom SMTP, and `{{ .Token }}` in the "Confirm sign up" and "Reset password"
   email templates, because the app asks for the code and not a link.
 
@@ -155,12 +187,15 @@ The database itself is described in `../backend/README.md`.
 ### How the two phones stay in touch
 
 - **Parent:** `FamilyStore` shows the copy saved on the phone at once, then reads
-  the whole family in one request: on opening, when the database announces a
+  the whole family again: on opening, when the database announces a
   change, and every minute while the app is open. In the background it is silent.
 - **Child:** `CloudReporter.kt` calls one database function (`sync_device`) about
   once a minute. It sends the status, new Shorts counts and screen time, and gets
   the parent's controls back. Counts wait on the phone while there is no internet
   and are never added twice.
+- **Child mode:** the same service on the parent's phone calls `sync_shared_phone`
+  while a child has it, and after that until everything is sent. It has its own
+  anonymous sign-in and never the parent's. Otherwise it is silent.
 
 ## Google sign-in
 
@@ -187,7 +222,7 @@ Then add the key's SHA-1 for Google sign-in, as above.
 ## Linking and setting up a child's phone
 
 1. Parent phone: Add child → enter a name → a QR code and a 6-character code appear (valid 10 minutes).
-2. Child phone: choose "I'm a child" → Scan QR code (or type the code).
+2. Child phone: choose "Supervise other devices", then "I'm a child" → Scan QR code (or type the code).
 3. Child phone: finish the three setup steps:
 
    - **Turn on protection** (Accessibility → SensoryGuard protection)
@@ -203,6 +238,30 @@ Calls, messages and Settings always stay usable when the screen time limit is re
 
 To uninstall SensoryGuard from a child's phone, first turn off
 Settings → Security → Device admin apps → SensoryGuard uninstall protection.
+
+## Child mode on the parent's phone
+
+1. Home: Give phone to child. The first time it needs internet, and it asks for
+   what is missing: a PIN, a recovery code, Accessibility and Usage access.
+2. Choose the child and the allowed apps, then Start Child mode. This also works
+   without internet.
+3. To take the phone back: open SensoryGuard → I'm the parent → PIN. The recovery
+   code or the account password also work. All three share the wait after 5 wrong
+   tries.
+
+Around it, on the parent's phone:
+
+- **Quick settings button** (Settings → Add quick settings button): opens "Give
+  phone to child", or "Child mode is on". It never starts or stops anything.
+- **Notification** "Child mode is on": quiet and optional.
+- **"Is Ali still using this phone?"** is asked when the phone is unlocked after
+  15 minutes or more, or after a restart. It waits for calls and alarms.
+- **Warnings** in Home, Alerts and the history when protection is off, or when a
+  running session has not reported for 15 minutes.
+
+The daily limits count the child's own phone and Child mode together. It needs
+`20261231000006_child_mode.sql` in the database; without it, everything else works
+and the app says that Child mode cannot start yet.
 
 ## Troubleshooting on Windows
 

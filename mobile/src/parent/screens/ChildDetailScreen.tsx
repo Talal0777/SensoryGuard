@@ -154,19 +154,19 @@ export function ChildDetailScreen({
           </>
         }
       >
+        {alerts.length > 0 ? (
+          <View style={styles.alerts}>
+            {alerts.map(alert => (
+              <AlertCard
+                key={alert.key}
+                alert={alert}
+                testID={`detail-alert-${alert.key}`}
+              />
+            ))}
+          </View>
+        ) : null}
         {linked ? (
           <>
-            {alerts.length > 0 ? (
-              <View style={styles.alerts}>
-                {alerts.map(alert => (
-                  <AlertCard
-                    key={alert.key}
-                    alert={alert}
-                    testID={`detail-alert-${alert.key}`}
-                  />
-                ))}
-              </View>
-            ) : null}
             <Text style={styles.heading}>Phone</Text>
             <View style={styles.card} testID="detail-phone">
               <InfoRow label="Model" value={child.deviceModel ?? 'Unknown'} />

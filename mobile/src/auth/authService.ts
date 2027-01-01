@@ -4,6 +4,10 @@ import {
   isSuccessResponse,
 } from '@react-native-google-signin/google-signin';
 import { createTemporaryClient, supabase } from '../backend/supabase';
+import { forgetAllowedApps } from '../childMode/allowedApps';
+import { forgetAccount } from '../childMode/passwordStop';
+import { endSharing } from '../childMode/sharedPhone';
+import { setCodeUnseen } from '../childMode/unseenCode';
 import { GOOGLE_WEB_CLIENT_ID } from '../config/google';
 import { errorCode, errorWithCode } from './authErrors';
 
@@ -229,8 +233,15 @@ export async function resetPassword(
 
 // ------------------------------------------------------------------ log out
 
-/** Signs out on this phone only. Works without internet too. */
+/**
+ * Signs out on this phone only. Works without internet too. Throws
+ * "child_mode_running" while this phone is given to a child.
+ */
 export async function logOut(): Promise<void> {
+  await endSharing();
+  forgetAllowedApps();
+  forgetAccount();
+  await setCodeUnseen(false).catch(() => undefined);
   await supabase.auth.signOut({ scope: 'local' });
   try {
     // Also clears the chosen Google account, so the account picker shows next time.

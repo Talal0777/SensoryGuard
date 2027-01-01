@@ -1,7 +1,6 @@
 node_modules/
 .env
 .env.*
-google-services.json
 *.keystore
 !mobile/android/app/debug.keystore
 .DS_Store

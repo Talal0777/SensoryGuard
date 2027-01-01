@@ -9,6 +9,8 @@ const ICONS: Record<ChildAlert['key'], IconName> = {
   'no-contact': 'phone',
   'uninstall-protection-off': 'lock',
   'usage-access-off': 'clock',
+  'child-mode-off': 'warning',
+  'child-mode-silent': 'phone',
 };
 
 /** One warning about a child's phone, and what to do about it. */

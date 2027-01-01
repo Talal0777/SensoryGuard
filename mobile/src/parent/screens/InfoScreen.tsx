@@ -66,7 +66,12 @@ function Privacy() {
       <Point text="Each child's name and their phone's model." />
       <Point text="How many Shorts each phone watched and hid per day, and when it was last online." />
       <Point text="Each phone's daily screen time, and its most-used apps." />
+      <Point text="For Child mode on your phone: its model, when it was on and for which child, if protection was on, and the child's Shorts, screen time and most-used apps in that time." />
       <Point text="Whether protection, screen time and uninstall protection are on." />
+      <Text style={[styles.body, styles.paragraph]}>
+        Your Child mode PIN and recovery code never leave your phone. When Child
+        mode is off, nothing about how you use your phone is checked or sent.
+      </Text>
       <Text style={[styles.body, styles.paragraph]}>
         SensoryGuard does not record videos, messages, passwords or anything you
         type. Deleting your account removes all of this data.

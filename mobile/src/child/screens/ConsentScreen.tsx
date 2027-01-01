@@ -9,11 +9,7 @@ import {
   SecondaryButton,
   type IconName,
 } from '../../shared/components';
-import {
-  disclosures,
-  STORAGE_NOTE,
-  type ConsentStep,
-} from '../../protection/disclosures';
+import { disclosures, type ConsentStep } from '../../protection/disclosures';
 import type { RootScreenProps } from '../../navigation/types';
 import { colors, radius, spacing, typography } from '../../theme';
 
@@ -21,17 +17,21 @@ const ICONS: Record<ConsentStep, IconName> = {
   protection: 'shield',
   usage: 'clock',
   uninstall: 'lock',
+  'parent-protection': 'shield',
+  'parent-usage': 'clock',
 };
 
 /**
- * Child mode: explains one setup step and asks for consent. Android settings
- * open only after "Agree". Going back or "Not now" is never consent.
+ * Explains one setup step and asks for consent, on a child's phone and on the
+ * parent's own phone. Android settings open only after "Agree". Going back or
+ * "Not now" is never consent.
  */
 export function ConsentScreen({
   navigation,
   route,
 }: RootScreenProps<'Consent'>) {
-  const { title, intro, sections, onAgree } = disclosures[route.params.step];
+  const { title, intro, sections, storage, forParent, onAgree } =
+    disclosures[route.params.step];
 
   const agree = () => {
     // Ignore a second tap while this screen is closing.
@@ -55,12 +55,16 @@ export function ConsentScreen({
         <Text style={styles.title} accessibilityRole="header">
           {title}
         </Text>
-        <PastelCard tone="lavender" style={styles.parentNote}>
-          <Text style={styles.parentNoteText}>
-            Read this together with your parent or guardian.
-          </Text>
-        </PastelCard>
-        <Text style={styles.body}>{intro}</Text>
+        {forParent ? null : (
+          <PastelCard tone="lavender" style={styles.parentNote}>
+            <Text style={styles.parentNoteText}>
+              Read this together with your parent or guardian.
+            </Text>
+          </PastelCard>
+        )}
+        <Text style={[styles.body, forParent && styles.bodyAlone]}>
+          {intro}
+        </Text>
 
         {sections.map(({ heading, points }) => (
           <View key={heading} style={styles.section}>
@@ -76,7 +80,7 @@ export function ConsentScreen({
           </View>
         ))}
 
-        <Text style={styles.storage}>{STORAGE_NOTE}</Text>
+        <Text style={styles.storage}>{storage}</Text>
       </ScrollView>
 
       <View style={styles.actions}>
@@ -116,6 +120,9 @@ const styles = StyleSheet.create({
   },
   body: {
     ...typography.body,
+  },
+  bodyAlone: {
+    marginTop: spacing.sm,
   },
   section: {
     marginTop: 12,

@@ -59,7 +59,9 @@ export function ChildSwitcher({ child, variant }: Props) {
       {variant === 'card' ? (
         <View style={styles.cardText}>
           <Text style={styles.name} numberOfLines={1} testID="selected-child">
-            {`${child.name}'s phone`}
+            {child.status !== 'connected' && child.usesChildMode
+              ? child.name
+              : `${child.name}'s phone`}
           </Text>
           <View style={styles.status}>
             <View
