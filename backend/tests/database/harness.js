@@ -113,6 +113,20 @@ async function newLinkedFamily() {
   return { ...family, phone };
 }
 
+/** A phone of this parent that can be given to a child. */
+async function newSharedPhone(parent, model = 'Parent Phone') {
+  const phone = await newPhone();
+  const { code } = await parent.call('issue_shared_phone_code');
+  const reply = await phone.call('register_shared_phone', {
+    p_code: code,
+    p_model: model,
+  });
+  if (reply.status !== 'registered') {
+    throw new Error(`Could not register the shared phone: ${reply.status}`);
+  }
+  return phone;
+}
+
 module.exports = {
   admin,
   close: () => pool.end(),
@@ -120,6 +134,7 @@ module.exports = {
   newLinkedFamily,
   newParent,
   newPhone,
+  newSharedPhone,
   request,
   session,
 };

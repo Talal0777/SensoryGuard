@@ -1,12 +1,15 @@
 -- Checks that the database was set up correctly. It only reads.
--- Run it in the Supabase SQL Editor after the five files in "migrations".
+-- Run it in the Supabase SQL Editor after the six files in "migrations".
 -- Every row must say OK.
 
 with expected_policies (place, amount) as (
   values
     ('public.profiles', 1), ('public.children', 3), ('public.devices', 2),
     ('public.pairing_codes', 0), ('public.daily_reports', 1),
-    ('public.daily_app_usage', 1), ('private.pairing_attempts', 0)
+    ('public.daily_app_usage', 1), ('private.pairing_attempts', 0),
+    ('public.shared_phones', 1), ('public.child_mode_sessions', 1),
+    ('public.child_mode_days', 1), ('public.child_mode_apps', 1),
+    ('private.shared_phone_codes', 0)
 ),
 checks (step, what, passed) as (
   select 1, 'Table ' || e.place || ' exists and is protected',
@@ -23,10 +26,12 @@ checks (step, what, passed) as (
       and has_table_privilege('anon', c.oid, 'select, insert, update, delete'))
 
   union all
-  select 3, 'Only the 5 app functions can be called', (
+  select 3, 'Only the 9 app functions can be called', (
     select array_agg(p.proname::text order by p.proname::text)
            = array['create_child', 'delete_my_account', 'issue_pairing_code',
-                   'redeem_pairing_code', 'sync_device']
+                   'issue_shared_phone_code', 'redeem_pairing_code',
+                   'register_shared_phone', 'remove_shared_phone',
+                   'sync_device', 'sync_shared_phone']
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname in ('public', 'private')
       and has_function_privilege('authenticated', p.oid, 'execute'))
@@ -44,7 +49,7 @@ checks (step, what, passed) as (
       and tgrelid = to_regclass('auth.users'))
 
   union all
-  select 6, 'Live updates are on', 6 = (
+  select 6, 'Live updates are on', 12 = (
     select count(*) from pg_trigger
     where tgname like 'announce\_%' and tgenabled <> 'D')
 
@@ -60,6 +65,15 @@ checks (step, what, passed) as (
   select 8, 'Unused phone sign-ins are removed every day', exists (
     select 1 from cron.job
     where jobname = 'sensoryguard-remove-idle-phones' and active)
+
+  union all
+  select 9, 'Child mode ends when its phone is removed', 2 = (
+    select count(*) from pg_trigger
+    where tgenabled <> 'D' and (
+      (tgname = 'end_session_of_removed_phone'
+        and tgrelid = to_regclass('public.shared_phones'))
+      or (tgname = 'stop_sharing_linked_phone'
+        and tgrelid = to_regclass('public.devices'))))
 )
 select step, what, case when passed then 'OK' else 'PROBLEM' end as result
 from checks
