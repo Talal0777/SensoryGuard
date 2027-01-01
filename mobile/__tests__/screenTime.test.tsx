@@ -164,6 +164,8 @@ describe('screen time helpers', () => {
       dailyLimit: 0,
       screenTimeLimit: 0,
       days: {},
+      sessions: [],
+      usesChildMode: false,
     };
     expect(
       getChildAlerts({ ...base, usageAccessOn: false }, Date.now()).map(

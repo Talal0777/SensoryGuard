@@ -5,6 +5,10 @@ import App from '../src/App';
 import { SPLASH_DURATION_MS } from '../src/onboarding/screens/SplashScreen';
 import { LIVE_DELAY_MS } from '../src/family/FamilyStore';
 import type { ChildControls } from '../src/family/types';
+import type {
+  ChildModeStatus,
+  InstalledApp,
+} from '../src/native/NativeProtection';
 import { dayKey } from '../src/reports/dayKey';
 import { saveRole } from '../src/shared/storage/roleStorage';
 import type { UserRole } from '../src/shared/types/role';
@@ -20,6 +24,19 @@ type ProtectionMock = {
   ) => void;
   setLink: (child: { childId: string; childName: string } | null) => void;
   setOffline: (offline: boolean) => void;
+  /** Child mode on a parent's phone; tells listeners, as the real one does. */
+  setChildMode: (status: Partial<ChildModeStatus>) => void;
+  /** Opens the app from quick settings, the notification or the question. */
+  requestOpen: (screen: 'give_phone' | 'child_mode' | 'enter_pin') => void;
+  setLock: (
+    lock: Partial<{
+      pin: string;
+      code: string;
+      apps: InstalledApp[];
+      /** The phone cannot say whether child mode is on. */
+      unreadable: boolean;
+    }>,
+  ) => void;
   reset: () => void;
 };
 
@@ -138,6 +155,64 @@ export async function seedDay(
       })),
     },
   ];
+  await announceChange();
+}
+
+/** Puts one of the parent's own phones in the fake database. */
+export async function seedSharedPhone(
+  phone: {
+    id?: string;
+    model?: string;
+    lastSeenAgoMs?: number;
+    protectionOn?: boolean;
+    protectionChangedAgoMs?: number;
+  } = {},
+) {
+  supabaseMock.putSharedPhone({
+    id: phone.id ?? 'shared-phone-1',
+    model: phone.model ?? 'Samsung Galaxy A54',
+    last_seen_at: ago(phone.lastSeenAgoMs ?? 0),
+    protection_on: phone.protectionOn ?? true,
+    protection_changed_at:
+      phone.protectionChangedAgoMs === undefined
+        ? null
+        : ago(phone.protectionChangedAgoMs),
+  });
+  await announceChange();
+}
+
+/** Puts one time in Child mode in the fake database, by default running. */
+export async function seedSession(
+  session: SeedDay & {
+    id?: string;
+    childId?: string;
+    startedAgoMs?: number;
+    endedAgoMs?: number;
+    unprotectedMs?: number;
+  } = {},
+) {
+  supabaseMock.putSession({
+    id: session.id ?? 'session-1',
+    child_id: session.childId ?? 'child-1',
+    phone_id: 'shared-phone-1',
+    phone_model: 'Samsung Galaxy A54',
+    started_at: ago(session.startedAgoMs ?? 30 * MINUTE),
+    ended_at: session.endedAgoMs === undefined ? null : ago(session.endedAgoMs),
+    unprotected_ms: session.unprotectedMs ?? 0,
+    child_mode_days: [
+      {
+        day: dayKey(Date.now()),
+        seen: session.seen ?? 0,
+        hidden: session.hidden ?? 0,
+        screen_time_ms: session.screenTimeMs ?? 0,
+        child_mode_apps: (session.apps ?? []).map(({ name, ms }) => ({
+          package_name: `com.example.${name.toLowerCase()}`,
+          app_name: name,
+          used_ms: ms,
+        })),
+      },
+    ],
+  });
   await announceChange();
 }
 

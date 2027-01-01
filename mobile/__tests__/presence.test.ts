@@ -21,6 +21,8 @@ function child(overrides: Partial<ChildRecord>): ChildRecord {
     protectionChangedAtMs: null,
     uninstallProtectionOn: null,
     usageAccessOn: null,
+    sessions: [],
+    usesChildMode: false,
     demoMode: false,
     dailyLimit: 0,
     screenTimeLimit: 0,

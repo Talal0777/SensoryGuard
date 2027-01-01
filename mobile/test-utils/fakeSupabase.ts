@@ -1,5 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { ChildRow } from '../src/family/familyApi';
+import type {
+  ChildRow,
+  SessionRow,
+  SharedPhoneRow,
+} from '../src/family/familyApi';
 import {
   SESSION_KEY,
   SUPABASE_KEY,
@@ -30,12 +34,18 @@ type Failure = { match: string; status: number; code: string } | 'offline';
 
 export const PASSWORD = 'correct-password';
 export const EMAIL_CODE = '123456';
+export const SHARED_PHONE_CODE = '5f0c7f3e-8a53-4f0e-9b57-2f8f3c1d6a10';
 const HOUR = 60 * 60;
 
 /** A row of the children table, with its phone and reports inside it. */
 export type FakeChild = ChildRow & { parent_id: string };
 
 let children: FakeChild[] = [];
+/** Child mode: the parent's own phones, and when a child had them. */
+let sharedPhones: SharedPhoneRow[] = [];
+let sessions: SessionRow[] = [];
+/** False: the database file for child mode was not run yet. */
+let hasChildMode = true;
 const accounts = new Map<string, Account>();
 const tokens = new Map<string, string>(); // token -> email
 let calls: Call[] = [];
@@ -153,6 +163,17 @@ function handleTable(
       })),
     );
   }
+  if (table === 'shared_phones' || table === 'child_mode_sessions') {
+    if (!hasChildMode) {
+      return refuse(404, 'PGRST205');
+    }
+    return reply(
+      200,
+      table === 'shared_phones'
+        ? sharedPhones
+        : sessions.filter(row => mine.some(({ id }) => id === row.child_id)),
+    );
+  }
   if (method === 'PATCH' && table === 'children') {
     const child = mine.find(({ id }) => id === equals('id'));
     Object.assign(child ?? {}, body);
@@ -185,6 +206,9 @@ function handle(name: string, body: Call['body'], token: string): Response {
     return handleTable(method, table, new URLSearchParams(query), body, caller);
   }
 
+  if (!hasChildMode && name.includes('shared_phone')) {
+    return refuse(404, 'PGRST202');
+  }
   switch (name) {
     case 'POST /auth/v1/signup': {
       if (account?.confirmed) {
@@ -274,6 +298,16 @@ function handle(name: string, body: Call['body'], token: string): Response {
       return newCode(body.p_child_id);
     case 'POST /rest/v1/rpc/issue_pairing_code':
       return newCode(body.p_child_id);
+    case 'POST /rest/v1/rpc/issue_shared_phone_code':
+      return caller
+        ? reply(200, { code: SHARED_PHONE_CODE, expires_in_ms: 300000 })
+        : refuse(401, 'PGRST301');
+    case 'POST /rest/v1/rpc/remove_shared_phone':
+      if (!caller) {
+        return refuse(401, 'PGRST301');
+      }
+      sharedPhones = sharedPhones.filter(({ id }) => id !== body.p_phone_id);
+      return reply(204);
     case 'POST /rest/v1/rpc/delete_my_account':
       if (!caller) {
         return refuse(401, 'PGRST301');
@@ -328,6 +362,9 @@ export const supabaseMock = {
     accounts.clear();
     tokens.clear();
     children = [];
+    sharedPhones = [];
+    sessions = [];
+    hasChildMode = true;
     calls = [];
     failures = [];
     loseReplyTo = null;
@@ -346,6 +383,20 @@ export const supabaseMock = {
   },
   removeChild(childId: string) {
     children = children.filter(({ id }) => id !== childId);
+  },
+  putSharedPhone(phone: SharedPhoneRow) {
+    sharedPhones = [...sharedPhones.filter(({ id }) => id !== phone.id), phone];
+  },
+  /** The latest session first, as the app asks for them. */
+  putSession(session: SessionRow) {
+    sessions = [
+      ...sessions.filter(({ id }) => id !== session.id),
+      session,
+    ].sort((a, b) => b.started_at.localeCompare(a.started_at));
+  },
+  sharedPhones: () => sharedPhones,
+  setChildModeInstalled(installed: boolean) {
+    hasChildMode = installed;
   },
   account: (email: string) => accounts.get(email),
   /** Saves a sign-in on the "phone", as if the parent logged in earlier. */
